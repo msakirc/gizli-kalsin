@@ -57,6 +57,17 @@ Status values:
 | I-1 | Low | Over-redaction of ordinary code identifiers | **Fixed** (mostly) | Type annotations, identifiers passed by name, Python keywords and attribute chains (`flow.request.host`, `self.local`) stay readable. Wordy real values (`PASSWORD=changeme`, quoted `"MySecretPass"`) are still redacted. |
 | D-2 | Low | Smaller gaps: unanchored auth paths, compressed SSE skipping checks, response-restore failures forwarded, `doctor` blind spots, overstated docs | **Fixed** | Auth paths anchored. Compressed model streams and uncheckable responses are refused (502). `doctor` covers isolation, hook interpreter, project settings, OTEL and gateway-behind-proxy. README rewritten to state what holds and what doesn't. |
 
+## After release: re-encoded leaks (2026-12-03a)
+
+Found after publishing, by comparing the design against [NVIDIA OpenShell's "Network redaction is not enough"](https://nvidia.github.io/OpenShell-Research/dev-notes/posts/2026-09-26-network-redaction-is-not-enough/) (Sep 2026). There, agents read an unredacted value from local session state and re-encoded it (code points, hex, decimal codes, spaced characters) to get it past a network filter.
+
+| ID | Severity | Finding | Status | Fix |
+|---|---|---|---|---|
+| R-1 | High | Claude Code's local transcripts, prompt history and file backups hold real values, and no hook rule stopped a tool from reading them | **Fixed** | `policy.py` denies reads of `~/.claude/projects`, `history.jsonl`, `file-history`, `shell-snapshots` and `debug` (also under `CLAUDE_CONFIG_DIR`, Windows paths, home-anchored globs, and the whole `~/.claude` folder as a search root). Settings, `CLAUDE.md`, skills and project `.claude/` files stay readable. |
+| R-2 | High | The canary matched known values as plain text, in any case and in base64, but not re-encoded: hex outside the vault key, `\x`/`\u`/`U+`/`%`/HTML escapes, decimal/octal codes, binary, hex dumps, spaced or split letters, reversed, rot13, base64 at a byte offset | **Fixed** | New `encodings.py`: a squashed view plus decoders for each family, checked against the vault for secrets, private keys, custom rules, Turkish IDs, IBANs, cards, e-mails and phones. Runs on model requests and the Remote Control uplink. Strings already checked are cached, so a 2 MB conversation costs ~0.2 s once and a few ms per turn after. 66 regression tests in `tests/test_encoded_leaks.py`. |
+
+Still open by design: an encoding the canary doesn't know (a custom cipher, XOR, a value split across two requests) or a whole-home search (`grep -r x ~`) can get past both layers. The network boundary (layer 8) is what holds then.
+
 ## Not testable in the build environment
 
 These are the same limits the reviewer had:

@@ -42,7 +42,7 @@ param(
   [string]$Python = "py"
 )
 $ErrorActionPreference = "Stop"
-Write-Host "redact-guard installer 2026-11-24x"
+Write-Host "redact-guard installer 2026-12-03a"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Write-Host "redact-guard root: $Root"
 if ($Root -match '\s') {
