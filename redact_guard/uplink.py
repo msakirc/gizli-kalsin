@@ -210,3 +210,7 @@ class UplinkRedactor:
         for ms, me, got, _ in idx.find(out):
             if not re.search(r"RDX_[A-Z0-9]*_?[0-9a-f]*$", out[max(0, ms - 30):ms]):
                 raise LeakDetected("a vaulted value survived uplink redaction")
+        # the phone sees what the model sees: re-encoded values are refused here too
+        hit = self.r.encoded_leak(out)
+        if hit:
+            raise LeakDetected(f"{hit} in the Remote Control uplink")

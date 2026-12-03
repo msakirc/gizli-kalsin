@@ -115,6 +115,15 @@ class Vault:
         with self._lock:
             return dict(self._exact)
 
+    def entries_since(self, n: int) -> list[tuple[str, Entry]]:
+        """(token, entry) pairs learned after the first ``n`` (the vault only ever appends)."""
+        with self._lock:
+            return list(self._by_token.items())[n:]
+
+    def entry_count(self) -> int:
+        with self._lock:
+            return len(self._by_token)
+
     def __len__(self) -> int:
         return len(self._by_token)
 
