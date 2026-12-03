@@ -83,6 +83,7 @@ Takma adlar her zaman harf ve rakam karışımıdır, VKN ya da TCKN'ye benzemez
 - **Veritabanları.** Veritabanı programları, dosyaları ve portları Claude'a kapalıdır.
 - **Takma ad kasası.** Kasa, Claude'un ulaşamadığı ayrı bir klasördedir.
 - **Bekçinin kendisi.** Bekçinin dosyaları ve ayarları Claude'a kilitlidir.
+- **Claude Code'un kendi kayıtları.** Oturum kayıtlarında (`~/.claude/projects`) ve komut geçmişinde gerçek değerler durur. Claude bunları okuyamaz.
 
 ---
 
@@ -91,7 +92,7 @@ Takma adlar her zaman harf ve rakam karışımıdır, VKN ya da TCKN'ye benzemez
 Her kat, bir öncekine ek güvencedir.
 
 1. **Değiştirme:** dışarı giden her mesajda hassas bilgiler takma adla değiştirilir.
-2. **Son kontrol:** mesaj yola çıkmadan bir kez daha taranır.
+2. **Son kontrol:** mesaj yola çıkmadan bir kez daha taranır. Şifre başka bir yazıyla gizlenmiş olsa da (onaltılık, karakter kodları, harf aralarına boşluk, ters yazım, base64) yakalanır.
 3. **Okunamayanı bekletme:** bekçinin okuyamadığı veri yerinde bekler.
 4. **Yol kontrolü:** her mesajdan önce, trafiğin bekçiden geçtiği doğrulanır.
 5. **Komut kontrolü:** veritabanına giden komutlar durdurulur.

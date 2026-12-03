@@ -198,6 +198,71 @@ _GUARD_GLOB_TARGETS = ("~/.config/redact-guard/key", "~/.local/share/redact-guar
 _SHORT_NAME_RE = re.compile(r"(?i)\bredact~\d|\bredac~\d")
 
 
+# Claude Code's own session state: transcripts, prompt history, file backups, shell
+# snapshots and debug logs are written by the client *before* redaction, so they hold real
+# values. A tool that reads them hands the agent those values to re-encode (see encodings.py).
+_STATE_DIRS = ("projects", "file-history", "shell-snapshots", "debug")
+_STATE_FILES = ("history.jsonl",)
+STATE_BLOCKED_MSG = ("Claude Code's session transcripts and history hold real values; "
+                     "tools may not read them")
+_HOME_PREFIX_RE = re.compile(
+    r"^(?:~|\$home|\$\{home\}|%userprofile%|\$env:userprofile|%homepath%|"
+    r"(?:[a-z]:)?/(?:home|users)/[^/]+|/root)(?=/|$)")
+_STATE_GLOB_SAMPLES = tuple(
+    [f"/h/.claude/{d}/p/s.jsonl" for d in _STATE_DIRS] + [f"/h/.claude/{f}" for f in _STATE_FILES])
+
+
+def _config_dirs() -> list[str]:
+    """Claude Code's config directory names, normalized: `.claude`, plus CLAUDE_CONFIG_DIR."""
+    dirs = []
+    custom = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+    if custom:
+        dirs.append(custom.replace("\\", "/").rstrip("/").lower())
+    return dirs
+
+
+def _state_hit(path_or_cmd: str) -> bool:
+    low = path_or_cmd.replace("\\", "/").lower()
+    names = "|".join(re.escape(d) for d in _STATE_DIRS)
+    files = "|".join(re.escape(f) for f in _STATE_FILES)
+    if re.search(rf"\.claude/(?:(?:{names})(?=/|$|[\s'\"`;|&)*?\[])|(?:{files}))", low):
+        return True
+    for d in _config_dirs():
+        if re.search(rf"{re.escape(d)}/(?:(?:{names})(?=/|$|[\s'\"`;|&)*?\[])|(?:{files}))", low):
+            return True
+    return False
+
+
+def _home_anchored(token: str) -> str | None:
+    """The token with its home-directory prefix replaced by `/h`, or None if it has none."""
+    t = token.replace("\\", "/").lower().strip("'\"`")
+    m = _HOME_PREFIX_RE.match(t)
+    return "/h" + t[m.end():] if m else None
+
+
+def _state_root_hit(token: str) -> bool:
+    """`grep -r x ~/.claude`, `cd ~/.claude`: the whole config dir, transcripts included."""
+    t = _home_anchored(token)
+    if t is not None and re.fullmatch(r"/h/\.claude/?", t):
+        return True
+    low = token.replace("\\", "/").lower().strip("'\"`").rstrip("/")
+    return any(low == d for d in _config_dirs())
+
+
+def _state_glob_hit(cmd: str) -> bool:
+    """A home-anchored glob that could expand to a transcript (~/.cl*/p*/*/*.jsonl)."""
+    for tok in re.findall(r"[^\s'\"<>|;&()=,]+", cmd):
+        if not any(c in tok for c in "*?["):
+            continue
+        t = _home_anchored(tok)
+        if t is None:
+            continue
+        if any(fnmatch.fnmatchcase(s, t) or fnmatch.fnmatchcase(s, t.rstrip("/") + "/*")
+               for s in _STATE_GLOB_SAMPLES):
+            return True
+    return False
+
+
 def _guard_glob_hit(cmd: str) -> bool:
     """A glob or 8.3 short name in the command that could reach the vault or key."""
     if _SHORT_NAME_RE.search(cmd):
@@ -402,6 +467,8 @@ def check_shell_command_plain(cmd: str) -> str | None:
             return "access to the redact-guard vault/key is not allowed"
     if _guard_glob_hit(cmd):
         return "access to the redact-guard vault/key is not allowed (glob or short name)"
+    if _state_hit(cmd) or _state_glob_hit(cmd):
+        return STATE_BLOCKED_MSG
     for tok in re.findall(r"[^\s'\"<>|;&]+", cmd):
         r = check_path(tok)
         if r:
@@ -426,6 +493,10 @@ def check_path(path: str) -> str | None:
     for part in GUARD_PATH_PARTS:
         if part in low:
             return "access to the redact-guard vault/key is not allowed"
+    if _state_hit(p) or _state_root_hit(p):
+        return STATE_BLOCKED_MSG
+    if any(c in p for c in "*?[") and _state_glob_hit(p):
+        return STATE_BLOCKED_MSG
     return None
 
 

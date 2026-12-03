@@ -11,7 +11,13 @@ from dataclasses import dataclass, field
 from . import detectors as D
 from . import policy as P
 from . import vault as V
+from .encodings import EncodedLeakFinder
 from .exactindex import ExactIndex
+
+# Values worth checking in re-encoded form (hex, char codes, spaced, base64, reversed...).
+ENCODED_CLASSES = {V.SECRET, V.PRIVKEY, V.CUSTOM, V.TCKN, V.VKN, V.IBAN, V.CARD, V.EMAIL, V.PHONE}
+# ...and those distinctive enough that their squashed form in plain text is never a coincidence.
+DISTINCT_CLASSES = {V.PRIVKEY, V.TCKN, V.VKN, V.IBAN, V.CARD, V.EMAIL, V.PHONE}
 
 log = logging.getLogger("redact_guard")
 
@@ -60,6 +66,8 @@ class Redactor:
         self._index = ExactIndex()
         self._indexed = 0
         self._exact_ver = -1
+        self._encoded = EncodedLeakFinder()
+        self._encoded_seen = 0
 
     # ------------------------------------------------------------ tokenize
     def tokenize(self, text: str, stats: Stats | None = None) -> str:
@@ -369,6 +377,42 @@ class Redactor:
             esc = json.dumps(v, ensure_ascii=False)[1:-1]
             if esc != v and len(v) >= self.ecfg.canary_min_len and esc in serialized:
                 raise LeakDetected("a vaulted value survived redaction (escaped form)")
+        # re-encoded values: hex, character codes, spaced letters, base64, reversed, rot13
+        hit = self.encoded_leak(body)
+        if hit:
+            raise LeakDetected(f"{hit} in the outgoing request")
+
+    def _encoded_finder(self) -> EncodedLeakFinder:
+        """Incrementally add the values the vault learned since the last call."""
+        if self._encoded_seen != self.vault.entry_count():
+            for _, e in self.vault.entries_since(self._encoded_seen):
+                if e.cls not in ENCODED_CLASSES or e.value in self.dcfg.allow_values:
+                    continue
+                if len(e.value) < max(self.ecfg.canary_min_len, 8):
+                    continue
+                # "Welcome2024" squashes to the same text as the prose "Welcome 2024": only
+                # values with 3+ letter/digit runs ("Hunter2Plain0ld", keys) count as distinct
+                distinct = e.cls in DISTINCT_CLASSES or (
+                    e.cls in (V.SECRET, V.CUSTOM) and D.looks_random(e.value)
+                    and len(re.findall(r"[A-Za-z]+|\d+", e.value)) >= 3)
+                self._encoded.add(e.value, e.cls, plain_ok=distinct)
+            self._encoded_seen = self.vault.entry_count()
+        return self._encoded
+
+    def encoded_leak(self, obj) -> str | None:
+        """Description of a vaulted value found in re-encoded form in ``obj`` (a string or a
+        JSON-like structure), or None. Used by the model-side and the Remote Control canary."""
+        if not self.ecfg.canary:
+            return None
+        finder = self._encoded_finder()
+        if not len(finder):
+            return None
+        if isinstance(obj, str) and obj.lstrip()[:1] in ("{", "["):
+            try:
+                obj = json.loads(obj)
+            except ValueError:
+                pass
+        return finder.check_obj(obj)
 
     # ----------------------------------------------------- response side
     def process_tool_input(self, name: str, tool_input, stats: Stats | None = None):
