@@ -1,6 +1,6 @@
 import pytest
 
-from redact_guard import upstream as U
+from gizli_kalsin import upstream as U
 
 OWN = {("127.0.0.1", 8788)}
 
@@ -61,8 +61,8 @@ def test_system_bundle_includes_ssl_cert_file(tmp_path, monkeypatch):
 def test_digest_allowlist():
     import hashlib
     import os
-    from redact_guard.engine import Redactor
-    from redact_guard.vault import Vault
+    from gizli_kalsin.engine import Redactor
+    from gizli_kalsin.vault import Vault
     r = Redactor(Vault(os.urandom(48)))
     t = "API_TOKEN=public-demo-token-123 DB_PASSWORD=Zq8!wLm2#rTyy"
     r.dcfg.allow_digests = {hashlib.sha256(b"public-demo-token-123").hexdigest()}
@@ -71,15 +71,15 @@ def test_digest_allowlist():
 
 
 def test_gitleaks_all_rules_compile():
-    from redact_guard.gitleaks import load
+    from gizli_kalsin.gitleaks import load
     rules, _, failed = load(None)
     assert len(rules) >= 200 and failed == []
 
 
 def test_gitleaks_adds_coverage():
     import os
-    from redact_guard.engine import Redactor
-    from redact_guard.vault import Vault
+    from gizli_kalsin.engine import Redactor
+    from gizli_kalsin.vault import Vault
     r = Redactor(Vault(os.urandom(48)))
     # built at run time so secret scanners (e.g. GitHub push protection) don't flag the fakes
     hexs = "0123456789abcdef"

@@ -6,7 +6,7 @@
 #   PROJECT_DIR=/path/to/project docker compose -f container/docker-compose.yml up -d gateway
 #   PROJECT_DIR=/path/to/project docker compose -f container/docker-compose.yml run --rm dev
 #
-name: redact-guard
+name: gizli-kalsin
 
 services:
   gateway:
@@ -19,8 +19,8 @@ services:
     volumes:
       - guard-state:/state                  # vault + key: never mounted into dev
       - guard-public:/public                # hook secret (the dev container gets it read-only)
-      - ../config/redact-guard.container.yaml:/etc/redact-guard.yaml:ro
-    command: ["python", "-m", "redact_guard", "serve", "-c", "/etc/redact-guard.yaml"]
+      - ../config/gizli-kalsin.container.yaml:/etc/gizli-kalsin.yaml:ro
+    command: ["python", "-m", "gizli_kalsin", "serve", "-c", "/etc/gizli-kalsin.yaml"]
     networks: [sandbox, egress]
     restart: unless-stopped
 
@@ -33,10 +33,10 @@ services:
     volumes:
       - ${PROJECT_DIR:?set PROJECT_DIR}:/workspace
       - claude-home:/home/dev/.claude
-      - guard-public:/etc/redact-guard:ro   # lets the prompt hook verify it's the real gateway
+      - guard-public:/etc/gizli-kalsin:ro   # lets the prompt hook verify it's the real gateway
     environment:
       ANTHROPIC_BASE_URL: http://gateway:8787
-      REDACT_GUARD_URL: http://gateway:8787
+      GIZLI_KALSIN_URL: http://gateway:8787
       ANTHROPIC_AUTH_TOKEN: dummy-gateway-holds-the-key
       HTTPS_PROXY: http://gateway:8788
       HTTP_PROXY: http://gateway:8788
@@ -53,7 +53,12 @@ networks:
     internal: true      # no external connectivity at all
   egress: {}
 
+# Fixed names, from before the rename (the compose project was called redact-guard): an
+# existing container setup keeps its vault, hook secret and Claude login.
 volumes:
-  guard-state: {}
-  guard-public: {}
-  claude-home: {}
+  guard-state:
+    name: redact-guard_guard-state
+  guard-public:
+    name: redact-guard_guard-public
+  claude-home:
+    name: redact-guard_claude-home

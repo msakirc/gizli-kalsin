@@ -1,12 +1,13 @@
 [project]
-name = "redact-guard"
+name = "gizli-kalsin"
 version = "0.1.0"
 description = "Reversible-redaction gateway and guardrails for Claude Code"
+license = {file = "LICENSE.md"}
 requires-python = ">=3.10"
 dependencies = ["aiohttp>=3.9", "pyyaml>=6", "cryptography>=42", "mitmproxy>=11"]
 
 [project.scripts]
-redact-guard = "redact_guard.__main__:main"
+gizli-kalsin = "gizli_kalsin.__main__:main"
 
 [tool.setuptools]
-packages = ["redact_guard"]
+packages = ["gizli_kalsin"]

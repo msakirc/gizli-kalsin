@@ -19,7 +19,7 @@ ENCODED_CLASSES = {V.SECRET, V.PRIVKEY, V.CUSTOM, V.TCKN, V.VKN, V.IBAN, V.CARD,
 # ...and those distinctive enough that their squashed form in plain text is never a coincidence.
 DISTINCT_CLASSES = {V.PRIVKEY, V.TCKN, V.VKN, V.IBAN, V.CARD, V.EMAIL, V.PHONE}
 
-log = logging.getLogger("redact_guard")
+log = logging.getLogger("gizli_kalsin")
 
 # Block types whose fields we never touch (signatures / server-side state).
 PASSTHROUGH_BLOCKS = {"thinking", "redacted_thinking", "server_tool_use",
@@ -291,7 +291,7 @@ class Redactor:
                 return b
             if self.ecfg.binary_blocks == "strip":
                 stats.stripped_binary += 1
-                return {"type": "text", "text": f"[redact-guard: {t} removed - binary content "
+                return {"type": "text", "text": f"[gizli-kalsin: {t} removed - binary content "
                                                 f"cannot be redacted. Ask the user to describe it.]"}
             return b
         if t == "text":
@@ -368,7 +368,7 @@ class Redactor:
         compact_hex = re.sub(r"[^0-9a-f]", "", serialized.lower())
         if any(mk in compact_hex for mk in getattr(self.vault, "key_hex_markers", ())) or \
                 any(mk in serialized for mk in getattr(self.vault, "key_b64_markers", ())):
-            raise LeakDetected("bytes of the redact-guard vault key in outgoing body")
+            raise LeakDetected("bytes of the gizli-kalsin vault key in outgoing body")
         for ms, me, got, strong in self._exact_index().find(serialized):
             if strong or me - ms >= self.ecfg.canary_min_len:
                 raise LeakDetected(f"a vaulted value survived redaction (len={me - ms})")

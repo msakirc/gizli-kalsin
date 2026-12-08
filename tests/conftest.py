@@ -7,8 +7,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from redact_guard.engine import Redactor  # noqa: E402
-from redact_guard.vault import Vault  # noqa: E402
+from gizli_kalsin.engine import Redactor  # noqa: E402
+from gizli_kalsin.vault import Vault  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
 

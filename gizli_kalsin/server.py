@@ -18,7 +18,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 from .engine import LeakDetected, Redactor
 from .sse import StreamRestorer
 
-log = logging.getLogger("redact_guard")
+log = logging.getLogger("gizli_kalsin")
 
 REDACT_PATHS = {"/v1/messages", "/v1/messages/count_tokens"}
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -73,7 +73,7 @@ class Gateway:
 
     async def healthz(self, request: web.Request) -> web.Response:
         from . import __version__
-        out = {"ok": True, "service": "redact-guard", "mode": "gateway", "version": __version__,
+        out = {"ok": True, "service": "gizli-kalsin", "mode": "gateway", "version": __version__,
                "vault_entries": len(self.redactor.vault)}
         nonce = request.query.get("nonce")
         if nonce and self.health_secret:
@@ -122,7 +122,7 @@ class Gateway:
             return await self._passthrough(request, rid)
         self._audit({"id": rid, "event": "blocked_unknown_request", "method": request.method,
                      "path": path})
-        return _error(403, f"redact-guard: {request.method} {path} is not on the redaction "
+        return _error(403, f"gizli-kalsin: {request.method} {path} is not on the redaction "
                            f"allowlist and was not forwarded", "permission_error")
 
     async def _passthrough(self, request: web.Request, rid: str) -> web.StreamResponse:
@@ -155,12 +155,12 @@ class Gateway:
             body, stats = self.redactor.redact_request(body)
         except LeakDetected as e:
             self._audit({"id": rid, "event": "canary_blocked", "path": request.path, "reason": str(e)})
-            return _error(500, f"redact-guard refused to forward the request: {e}")
+            return _error(500, f"gizli-kalsin refused to forward the request: {e}")
         except Exception as e:  # fail closed
             log.exception("redaction failed")
             self._audit({"id": rid, "event": "redaction_error", "path": request.path,
                          "error": type(e).__name__})
-            return _error(500, f"redact-guard: redaction failed ({type(e).__name__}); "
+            return _error(500, f"gizli-kalsin: redaction failed ({type(e).__name__}); "
                                f"request was NOT forwarded")
         payload = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
         headers = self._headers(request)
@@ -187,7 +187,7 @@ class Gateway:
                     # fail closed: an unchecked response could carry a database command
                     log.exception("response restore failed; refusing")
                     return web.json_response({"type": "error", "error": {
-                        "type": "api_error", "message": f"redact-guard: model response couldn't be "
+                        "type": "api_error", "message": f"gizli-kalsin: model response couldn't be "
                                                         f"checked ({type(e).__name__})"}}, status=502)
             # errors are forwarded unmodified (Claude Code's retry logic reads them)
             return web.Response(status=up.status, body=raw, headers=hdrs)
@@ -215,7 +215,7 @@ class Gateway:
                 except asyncio.TimeoutError:
                     # we may be holding a tool_use block; keep Claude Code's
                     # stream watchdog fed with an SSE comment line
-                    await resp.write(b": redact-guard keepalive\n\n")
+                    await resp.write(b": gizli-kalsin keepalive\n\n")
                     continue
                 if chunk is None:
                     break

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Windows Firewall layer for redact-guard: block outbound database traffic from this VM.
+  Windows Firewall layer for gizli-kalsin: block outbound database traffic from this VM.
 
 .DESCRIPTION
   Native Windows has no Claude Code Bash sandbox, so this replaces its network layer.
@@ -15,10 +15,10 @@
            corporate proxy listens on a non-standard port). Database protocols, SSH and SMB then can't leave
            the VM at all. Inbound RDP is unaffected.
   -BlockClaudeDirect: block every Claude Code binary (claude.exe) from reaching anything but
-           loopback, so in proxy mode it can only talk to redact-guard. Re-run after
+           loopback, so in proxy mode it can only talk to gizli-kalsin. Re-run after
            Claude Code updates (or use -RegisterRefreshTask).
   -RegisterRefreshTask: with -BlockClaudeDirect, also re-apply it at every logon (elevated task).
-  -Remove: delete all redact-guard rules (and with -Strict, restore Allow as the default).
+  -Remove: delete all gizli-kalsin rules (and with -Strict, restore Allow as the default).
 
   Note: Windows Firewall does not filter loopback. Don't run a database inside the VM.
 
@@ -36,12 +36,19 @@ $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   throw "Run this from an elevated (Administrator) PowerShell."
 }
-$Group = "redact-guard"
-$ClaudeGroup = "redact-guard-claude"
+$Group = "gizli-kalsin"
+$ClaudeGroup = "gizli-kalsin-claude"
+# rules and task from before the rename (redact-guard): replaced by the ones above
+function Remove-LegacyRules {
+  foreach ($g in "redact-guard", "redact-guard-claude") {
+    Get-NetFirewallRule -Group $g -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  }
+  Unregister-ScheduledTask -TaskName "redact-guard-firewall-refresh" -Confirm:$false -ErrorAction SilentlyContinue
+}
 
 function Set-ClaudeDirectBlock {
   # Windows Firewall does not filter loopback, so blocking all outbound traffic for
-  # claude.exe still lets it reach the local redact-guard proxy - and nothing else.
+  # claude.exe still lets it reach the local gizli-kalsin proxy - and nothing else.
   Get-NetFirewallRule -Group $ClaudeGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   $paths = @()
   $cmd = Get-Command claude -ErrorAction SilentlyContinue
@@ -65,7 +72,7 @@ function Set-ClaudeDirectBlock {
     return
   }
   foreach ($p in $paths) {
-    New-NetFirewallRule -DisplayName "redact-guard: claude direct egress blocked ($([IO.Path]::GetFileName((Split-Path $p))))" `
+    New-NetFirewallRule -DisplayName "gizli-kalsin: claude direct egress blocked ($([IO.Path]::GetFileName((Split-Path $p))))" `
       -Group $ClaudeGroup -Direction Outbound -Action Block -Program $p -Profile Any | Out-Null
     Write-Host "claude can only reach loopback: $p"
   }
@@ -74,11 +81,12 @@ function Set-ClaudeDirectBlock {
 if ($OnlyClaude) { Set-ClaudeDirectBlock; return }      # used by the logon refresh task
 
 if ($Remove) {
+  Remove-LegacyRules
   Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Get-NetFirewallRule -Group $ClaudeGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-  Unregister-ScheduledTask -TaskName "redact-guard-firewall-refresh" -Confirm:$false -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName "gizli-kalsin-firewall-refresh" -Confirm:$false -ErrorAction SilentlyContinue
   if ($Strict) { Set-NetFirewallProfile -Profile Domain,Private,Public -DefaultOutboundAction Allow }
-  Write-Host "redact-guard firewall rules removed."
+  Write-Host "gizli-kalsin firewall rules removed."
   return
 }
 
@@ -91,26 +99,27 @@ $tcp = @(1433, 1434, 1521, 1522, 2483, 2484, 3306, 33060, 5432, 5433, 6432,
          8529, 28015, 50000, 3050) + $ExtraTcpPorts
 $tcpStr = $tcp | ForEach-Object { "$_" }
 
+Remove-LegacyRules
 Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName "redact-guard: block outbound DB (TCP)" -Group $Group `
+New-NetFirewallRule -DisplayName "gizli-kalsin: block outbound DB (TCP)" -Group $Group `
   -Direction Outbound -Action Block -Protocol TCP -RemotePort $tcpStr -Profile Any | Out-Null
-New-NetFirewallRule -DisplayName "redact-guard: block outbound DB (UDP)" -Group $Group `
+New-NetFirewallRule -DisplayName "gizli-kalsin: block outbound DB (UDP)" -Group $Group `
   -Direction Outbound -Action Block -Protocol UDP -RemotePort "1434","11211" -Profile Any | Out-Null
 Write-Host "Blocked outbound TCP ports: $($tcp -join ', ')"
 
 if ($Strict) {
-  New-NetFirewallRule -DisplayName "redact-guard: allow HTTP/HTTPS out" -Group $Group `
+  New-NetFirewallRule -DisplayName "gizli-kalsin: allow HTTP/HTTPS out" -Group $Group `
     -Direction Outbound -Action Allow -Protocol TCP -RemotePort "80","443" -Profile Any | Out-Null
-  New-NetFirewallRule -DisplayName "redact-guard: allow DNS out (UDP)" -Group $Group `
+  New-NetFirewallRule -DisplayName "gizli-kalsin: allow DNS out (UDP)" -Group $Group `
     -Direction Outbound -Action Allow -Protocol UDP -RemotePort "53" -Profile Any | Out-Null
-  New-NetFirewallRule -DisplayName "redact-guard: allow DNS out (TCP)" -Group $Group `
+  New-NetFirewallRule -DisplayName "gizli-kalsin: allow DNS out (TCP)" -Group $Group `
     -Direction Outbound -Action Allow -Protocol TCP -RemotePort "53" -Profile Any | Out-Null
   if ($ProxyPorts.Count -gt 0) {
-    New-NetFirewallRule -DisplayName "redact-guard: allow corporate proxy out" -Group $Group `
+    New-NetFirewallRule -DisplayName "gizli-kalsin: allow corporate proxy out" -Group $Group `
       -Direction Outbound -Action Allow -Protocol TCP -RemotePort ($ProxyPorts | ForEach-Object { "$_" }) `
       -Profile Any | Out-Null
   }
-  New-NetFirewallRule -DisplayName "redact-guard: allow NTP out" -Group $Group `
+  New-NetFirewallRule -DisplayName "gizli-kalsin: allow NTP out" -Group $Group `
     -Direction Outbound -Action Allow -Protocol UDP -RemotePort "123" -Profile Any | Out-Null
   Set-NetFirewallProfile -Profile Domain,Private,Public -DefaultOutboundAction Block
   Write-Host "Strict mode: outbound default is now Block (only DNS, NTP, HTTP, HTTPS allowed)."
@@ -122,9 +131,9 @@ if ($BlockClaudeDirect) {
     $action = New-ScheduledTaskAction -Execute "powershell.exe" `
       -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -OnlyClaude -UserProfile `"$UserProfile`""
     $trigger = New-ScheduledTaskTrigger -AtLogOn
-    Register-ScheduledTask -TaskName "redact-guard-firewall-refresh" -Action $action -Trigger $trigger `
+    Register-ScheduledTask -TaskName "gizli-kalsin-firewall-refresh" -Action $action -Trigger $trigger `
       -RunLevel Highest -User "SYSTEM" -Force | Out-Null
-    Write-Host "Registered logon task 'redact-guard-firewall-refresh' (keeps the rule current after updates)."
+    Write-Host "Registered logon task 'gizli-kalsin-firewall-refresh' (keeps the rule current after updates)."
   }
 }
 

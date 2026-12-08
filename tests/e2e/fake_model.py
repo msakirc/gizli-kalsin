@@ -11,7 +11,7 @@ import re
 
 from aiohttp import web
 
-E2E = os.environ.get("E2E_DIR", "/tmp/redact-guard-e2e")
+E2E = os.environ.get("E2E_DIR", "/tmp/gizli-kalsin-e2e")
 LOG = open(os.path.join(E2E, "upstream_bodies.jsonl"), "a")
 
 

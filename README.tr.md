@@ -1,14 +1,16 @@
-# gizli-kalsın (redact-guard)
+# gizli-kalsın (gizli-kalsin)
 
 [English](README.md) · **Türkçe**
 
 **Claude Code ile şirket kodunda rahatça çalış. Şifrelerin, adreslerin, isimlerin ve kimlik numaraların bilgisayarında kalır.**
 
+Projenin önceki adı redact-guard'dı.
+
 ---
 
 ## Tek cümlede
 
-redact-guard, bilgisayarının kapısında duran bir bekçidir: dışarı çıkan her şeydeki hassas bilgiyi bir takma adla değiştirir, Claude da sadece takma adları görür.
+gizli-kalsin, bilgisayarının kapısında duran bir bekçidir: dışarı çıkan her şeydeki hassas bilgiyi bir takma adla değiştirir, Claude da sadece takma adları görür.
 
 ---
 
@@ -105,10 +107,10 @@ Her kat, bir öncekine ek güvencedir.
 ## Kurulum (Windows 11)
 
 1. Python 3.10 veya üstünü kur.
-2. Bu depoyu bir klasöre indir, örneğin `D:\redact-guard`.
+2. Bu depoyu bir klasöre indir, örneğin `D:\gizli-kalsin`.
 3. **Yönetici PowerShell** aç ve çalıştır:
    ```powershell
-   cd D:\redact-guard
+   cd D:\gizli-kalsin
    powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1 -ApplySettings
    ```
 4. Veritabanı portlarını Claude'a kapat:
@@ -117,18 +119,18 @@ Her kat, bir öncekine ek güvencedir.
    ```
 5. **Normal** bir PowerShell'de, proje klasöründen kontrol et:
    ```powershell
-   D:\redact-guard\.venv\Scripts\python.exe -m redact_guard doctor
+   D:\gizli-kalsin\.venv\Scripts\python.exe -m gizli_kalsin doctor -c D:\gizli-kalsin\config\gizli-kalsin.yaml
    ```
    `FAIL` satırı yoksa hazırsın.
 6. Claude Code'u normal bir terminalde aç ve çalışmaya başla.
 
-Linux, macOS ve diğer seçenekler için [İngilizce README](README.md)'ye bak.
+Linux, macOS ve diğer seçenekler için [kurulum rehberine](docs/INSTALL.md) (İngilizce) bak.
 
 ---
 
 ## İpuçları
 
-- **Şirketinin alan adını ekle:** `config/redact-guard.yaml` içinde `extra_internal_domains: [.sirketim.com.tr]` yaz; o alan adındaki her sunucu takma ad alır.
+- **Şirketinin alan adını ekle:** `config/gizli-kalsin.yaml` içinde `extra_internal_domains: [.sirketim.com.tr]` yaz; o alan adındaki her sunucu takma ad alır.
 - **Müşteri ve kişi isimlerini ekle:** her satıra bir isim yazdığın bir dosyayı `names_file` ile göster; bu isimler her yerde takma ad alır.
 - **Kendi desenlerini ekle:** şirketine özel numara biçimleri için `custom` listesine bir desen yaz (örneğin `ACME-123456`).
 - **Kısa şifreler** (`root`, `admin` gibi) şifre olarak yazıldıkları yerde takma ad alır; Claude "projenin root klasörü" gibi cümleleri de anlamaya devam eder.
@@ -140,7 +142,7 @@ Linux, macOS ve diğer seçenekler için [İngilizce README](README.md)'ye bak.
 ## Yardım
 
 - **`doctor` çalıştır.** Her satır durumu ve yapılacak adımı yazar.
-- **Telefondan gönderdiğin mesajlar** `%LOCALAPPDATA%\redact-guard\hook.log` dosyasında görünür.
+- **Telefondan gönderdiğin mesajlar** `%LOCALAPPDATA%\gizli-kalsin\hook.log` dosyasında görünür.
 - **Uzun cevaplarda "check your network" yazısı görürsen** bekle; cevap gelir.
 
 ---
@@ -148,6 +150,31 @@ Linux, macOS ve diğer seçenekler için [İngilizce README](README.md)'ye bak.
 ## Test
 
 ```bash
-python -m pytest -q          # 360 test
+python -m pytest -q          # tüm testler
 bash tests/e2e/run_proxy.sh  # gerçek Claude Code ile uçtan uca test
 ```
+
+Yayından önce **ayrı bir yapay zekâ ajanı** (bir Claude alt ajanı) saldırgan rolünde bekçiyi aşmaya çalıştı. Bu, bağımsız bir insan denetimi değildir. 22 bulgu çıktı, hepsi düzeltildi; ayrıntılar [docs/REVIEW-FINDINGS.md](docs/REVIEW-FINDINGS.md) dosyasında.
+
+---
+
+## redact-guard'dan yükseltme
+
+Eski sürümden geçerken takma adlar, kasa ve sertifika aynı kalır.
+
+1. Yeni sürümü ayrı bir klasöre koy, örneğin `D:\gizli-kalsin`.
+2. **Yönetici PowerShell**'de `install.ps1 -ApplySettings` komutunu çalıştır. Kurulum eski görevi kaldırır, `C:\ProgramData\redact-guard` klasörünü `C:\ProgramData\gizli-kalsin` olarak taşır ve eski ayarlarını yeni klasöre alır.
+3. Güvenlik duvarı komutunu bir kez daha çalıştır.
+4. Her şey çalışınca eski klasörü silebilirsin.
+
+---
+
+## Güvenlik açığı bildirimi
+
+Bekçiyi aşmanın bir yolunu bulursan lütfen herkese açık bir issue açma. [SECURITY.md](SECURITY.md) dosyasındaki adımlarla gizlice bildir.
+
+---
+
+## Lisans
+
+[PolyForm Strict License 1.0.0](LICENSE.md). Kişiler gizli-kalsin'i kişisel ve ticari olmayan amaçlarla kullanabilir. Hayır kurumları, okullar, kamu araştırma kurumları ve devlet kurumları da kullanabilir. **Şirketlerin yazılı izin alması gerekir.** Kimse kodu değiştiremez ya da başkasına dağıtamaz. İzin için [GitHub üzerinden bana ulaş](https://github.com/msakirc).

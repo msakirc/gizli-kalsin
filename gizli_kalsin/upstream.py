@@ -1,15 +1,15 @@
 """Chain behind the proxy that is already on this machine (corporate / system proxy).
 
-redact-guard sits in front of it:
+gizli-kalsin sits in front of it:
 
-    Claude Code -> redact-guard (redacts) -> your existing proxy -> internet
+    Claude Code -> gizli-kalsin (redacts) -> your existing proxy -> internet
 
-Only Claude Code is pointed at redact-guard (through its settings). Every other
+Only Claude Code is pointed at gizli-kalsin (through its settings). Every other
 program keeps using your existing proxy exactly as before. Your corporate proxy
 then only ever sees redacted traffic.
 
 `corporate_proxy.url` in the config:
-  auto (default)   use HTTPS_PROXY/HTTP_PROXY from redact-guard's own environment,
+  auto (default)   use HTTPS_PROXY/HTTP_PROXY from gizli-kalsin's own environment,
                    else the Windows system proxy (Settings > Network > Proxy).
                    A PAC / "automatic configuration script" can't be evaluated:
                    set the URL explicitly, or run a PAC-aware helper such as px.

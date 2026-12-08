@@ -1,4 +1,4 @@
-"""Configuration loading (YAML). Every key is optional; see config/redact-guard.yaml."""
+"""Configuration loading (YAML). Every key is optional; see config/gizli-kalsin.yaml."""
 from __future__ import annotations
 
 import os
@@ -20,8 +20,8 @@ class Settings:
     port: int = 8787
     api_key_env: str | None = None
     unknown_post: str = "block"
-    vault_dir: Path = Path("~/.local/share/redact-guard").expanduser()
-    key_file: Path = Path("~/.config/redact-guard/key").expanduser()
+    vault_dir: Path = field(default_factory=lambda: legacy_path(Path("~/.local/share/gizli-kalsin").expanduser()))
+    key_file: Path = field(default_factory=lambda: legacy_path(Path("~/.config/gizli-kalsin/key").expanduser()))
     persist: bool = True
     min_exact_len: int = 6
     audit_log: Path | None = None
@@ -31,7 +31,7 @@ class Settings:
     proxy_host: str = "127.0.0.1"
     proxy_port: int = 8788
     proxy_confdir: Path | None = None          # default: <vault_dir>/mitm
-    hook_secret_file: Path = Path("~/.config/redact-guard/hook-secret").expanduser()
+    hook_secret_file: Path = field(default_factory=lambda: legacy_path(Path("~/.config/gizli-kalsin/hook-secret").expanduser()))
     egress_enabled: bool = False
     egress_port: int = 8788
     egress_allow: list[str] = field(default_factory=list)
@@ -41,7 +41,7 @@ class Settings:
 
 
 def _auto_usernames() -> list[str]:
-    """The account running redact-guard, when it's distinctive enough to hide everywhere
+    """The account running gizli-kalsin, when it's distinctive enough to hide everywhere
     (contains a digit, '.', '_' or is 8+ characters). Service accounts are skipped; the
     isolated installers write the real user into `own_usernames` instead."""
     import getpass
@@ -49,13 +49,31 @@ def _auto_usernames() -> list[str]:
         u = getpass.getuser()
     except Exception:
         return []
-    if not u or u.lower() in ("system", "root", "redact-guard", "nobody", "administrator") or u.endswith("$"):
+    if not u or u.lower() in ("system", "root", "gizli-kalsin", "redact-guard", "nobody",
+                              "administrator") or u.endswith("$"):
         return []
     return [u] if (re.search(r"[\d._]", u) or len(u) >= 8) else []
 
 
+def legacy_path(p: Path) -> Path:
+    """The same path under the project's old name, if only that one exists.
+
+    The project was called redact-guard until 2026-12-08. A per-user install made before the
+    rename keeps its vault, key and CA in ~/.local/share/redact-guard and ~/.config/redact-guard;
+    using them in place keeps every token and the trusted CA unchanged. (The isolated installers
+    move their state instead.)"""
+    s = str(p)
+    if "gizli-kalsin" not in s:
+        return p
+    old = Path(s.replace("gizli-kalsin", "redact-guard"))
+    try:
+        return old if (not p.exists() and old.exists()) else p
+    except OSError:
+        return p
+
+
 def _p(v) -> Path:
-    return Path(os.path.expandvars(str(v))).expanduser()
+    return legacy_path(Path(os.path.expandvars(str(v))).expanduser())
 
 
 def load(path: str | None) -> Settings:

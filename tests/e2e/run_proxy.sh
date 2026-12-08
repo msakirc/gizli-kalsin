@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # End-to-end test of PROXY MODE with the real Claude Code CLI.
 # Claude Code keeps its default api.anthropic.com (so Remote Control stays eligible)
-# and reaches it through redact-guard's HTTPS proxy, trusting the local CA.
+# and reaches it through gizli-kalsin's HTTPS proxy, trusting the local CA.
 # For the test, the proxy routes api.anthropic.com to a scripted fake model.
 # Usage: tests/e2e/run_proxy.sh
 set -euo pipefail
-ROOT="${REDACT_GUARD_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+ROOT="${GIZLI_KALSIN_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 CLAUDE_BIN="${CLAUDE_BIN:-claude}"
 export E2E_DIR="$(mktemp -d)"
-PROJECT="$HOME/redact-guard-proxy-e2e"
+PROJECT="$HOME/gizli-kalsin-proxy-e2e"
 export E2E_PROJECT="$PROJECT"
 rm -rf "$PROJECT"; mkdir -p "$PROJECT"; cp "$ROOT/tests/fixtures/values.yaml" "$PROJECT/"
 (cd "$PROJECT" && git init -q && git add -A && \
@@ -29,10 +29,10 @@ for k in ("sandbox", "hooks", "disableRemoteControl"):
 s["env"] = {}
 json.dump(s, open(sys.argv[2] + "/settings.json", "w"))
 PY
-CA=$(cd "$ROOT" && python3 -m redact_guard proxy --init -c "$E2E_DIR/px.yaml")
+CA=$(cd "$ROOT" && python3 -m gizli_kalsin proxy --init -c "$E2E_DIR/px.yaml")
 python3 "$ROOT/tests/e2e/fake_model.py" > "$E2E_DIR/fake.log" 2>&1 & FAKE=$!
-(cd "$ROOT" && REDACT_GUARD_TEST_UPSTREAM=http://127.0.0.1:9999 \
-   exec python3 -m redact_guard proxy -c "$E2E_DIR/px.yaml" >"$E2E_DIR/proxy.out" 2>"$E2E_DIR/proxy.log") & PX=$!
+(cd "$ROOT" && GIZLI_KALSIN_TEST_UPSTREAM=http://127.0.0.1:9999 \
+   exec python3 -m gizli_kalsin proxy -c "$E2E_DIR/px.yaml" >"$E2E_DIR/proxy.out" 2>"$E2E_DIR/proxy.log") & PX=$!
 trap 'kill $FAKE $PX 2>/dev/null; rm -rf "$PROJECT"' EXIT
 sleep 4
 (cd "$PROJECT" && env -i HOME="$HOME" USER="${USER:-user}" PATH="$PATH" TERM=dumb \

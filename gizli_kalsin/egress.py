@@ -11,7 +11,7 @@ import asyncio
 import fnmatch
 import logging
 
-log = logging.getLogger("redact_guard.egress")
+log = logging.getLogger("gizli_kalsin.egress")
 
 HARD_DENY = ("api.anthropic.com", "*.anthropic.com")
 

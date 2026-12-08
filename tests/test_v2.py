@@ -3,10 +3,10 @@ import re
 
 import pytest
 
-from redact_guard import policy as P
-from redact_guard.detectors import vkn_valid
-from redact_guard.engine import Redactor
-from redact_guard.vault import ALL_CLASSES, TOKEN_RE, Vault
+from gizli_kalsin import policy as P
+from gizli_kalsin.detectors import vkn_valid
+from gizli_kalsin.engine import Redactor
+from gizli_kalsin.vault import ALL_CLASSES, TOKEN_RE, Vault
 
 
 def test_token_format_never_looks_like_an_id_number():

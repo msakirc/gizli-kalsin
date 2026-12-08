@@ -5,9 +5,9 @@ import pytest
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
-from redact_guard.engine import Redactor
-from redact_guard.server import Gateway
-from redact_guard.vault import TOKEN_RE, Vault
+from gizli_kalsin.engine import Redactor
+from gizli_kalsin.server import Gateway
+from gizli_kalsin.vault import TOKEN_RE, Vault
 
 pytestmark = pytest.mark.asyncio
 

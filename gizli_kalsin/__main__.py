@@ -1,4 +1,4 @@
-"""CLI: ``python -m redact_guard serve|scan``."""
+"""CLI: ``python -m gizli_kalsin serve|scan``."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ import sys
 
 from aiohttp import web
 
+from . import env as _env
 from . import config as C
 from . import healthproof
 from .engine import Redactor
@@ -36,7 +37,7 @@ def resolve_upstream(s: C.Settings, own: set, bundle_dir):
     if s.corp_auth_env:
         creds = os.environ.get(s.corp_auth_env) or creds
     bundle = U.ca_bundle(s.corp_ca, bundle_dir)
-    lg = logging.getLogger("redact_guard")
+    lg = logging.getLogger("gizli_kalsin")
     lg.info('{"event":"upstream","proxy":%s,"source":%s,"auth":%s,"ca":%s}', json.dumps(up.url),
             json.dumps(up.source), "true" if creds else "false", json.dumps(bundle or "default"))
     if up.warning:
@@ -55,10 +56,10 @@ def _log_to_file(path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     stream = open(path, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = stream
-    logging.basicConfig(level=os.environ.get("REDACT_GUARD_LOG", "INFO"), format="%(message)s",
+    logging.basicConfig(level=_env("LOG", "INFO"), format="%(message)s",
                         stream=stream, force=True)
-    # mitmproxy logs every client/server connect at INFO; keep the file to redact-guard's events
-    logging.getLogger("mitmproxy").setLevel(os.environ.get("REDACT_GUARD_MITM_LOG", "WARNING"))
+    # mitmproxy logs every client/server connect at INFO; keep the file to gizli-kalsin's events
+    logging.getLogger("mitmproxy").setLevel(_env("MITM_LOG", "WARNING"))
 
 
 def _logged(fn):
@@ -69,7 +70,7 @@ def _logged(fn):
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException:
-            logging.getLogger("redact_guard").exception('{"event":"crashed"}')
+            logging.getLogger("gizli_kalsin").exception('{"event":"crashed"}')
             raise
     run.__name__ = fn.__name__
     run.__doc__ = fn.__doc__
@@ -82,7 +83,7 @@ def cmd_serve(args) -> int:
     from .server import Gateway
     if args.log_file or sys.stderr is None:   # no console: Scheduled Task, pythonw
         _log_to_file(args.log_file or os.path.join(os.path.expanduser("~"), ".local", "share",
-                                                   "redact-guard", "gateway.log"))
+                                                   "gizli-kalsin", "gateway.log"))
     s = C.load(args.config)
     if args.host:
         s.host = args.host
@@ -107,13 +108,13 @@ def cmd_serve(args) -> int:
         await runner.setup()
         site = web.TCPSite(runner, s.host, s.port)
         await site.start()
-        logging.getLogger("redact_guard").info(
+        logging.getLogger("gizli_kalsin").info(
             '{"event":"listening","host":"%s","port":%d,"upstream":"%s","vault_entries":%d}',
             s.host, s.port, s.upstream, len(gw.redactor.vault))
         if s.egress_enabled:
             eg = EgressProxy(s.egress_allow, s.egress_ports)
             await eg.serve(s.host, s.egress_port)
-            logging.getLogger("redact_guard").info(
+            logging.getLogger("gizli_kalsin").info(
                 '{"event":"egress_listening","port":%d,"allow":%d}', s.egress_port, len(s.egress_allow))
         await asyncio.Event().wait()
     try:
@@ -123,7 +124,7 @@ def cmd_serve(args) -> int:
     return 0
 
 
-PROXY_ALLOW_HOSTS = r"^(?:.+\.)?(?:anthropic\.com|claude\.ai|claude\.com|redact-guard\.invalid)(?::\d+)?$"
+PROXY_ALLOW_HOSTS = r"^(?:.+\.)?(?:anthropic\.com|claude\.ai|claude\.com|gizli-kalsin\.invalid|redact-guard\.invalid)(?::\d+)?$"
 
 
 def _proxy_confdir(s: C.Settings):
@@ -151,7 +152,7 @@ def cmd_proxy(args) -> int:
     """Proxy mode: HTTPS proxy that redacts Anthropic traffic (keeps Remote Control usable)."""
     if args.log_file or sys.stderr is None:   # no console: Scheduled Task, pythonw
         _log_to_file(args.log_file or os.path.join(os.path.expanduser("~"), ".local", "share",
-                                                   "redact-guard", "proxy.log"))
+                                                   "gizli-kalsin", "proxy.log"))
     s = C.load(args.config)
     if args.port:
         s.proxy_port = args.port
@@ -162,10 +163,10 @@ def cmd_proxy(args) -> int:
         return 0
     up, creds, bundle = resolve_upstream(s, {(s.proxy_host, s.proxy_port)}, confdir)
     if args.config:
-        os.environ["REDACT_GUARD_CONFIG"] = os.path.abspath(args.config)
+        os.environ["GIZLI_KALSIN_CONFIG"] = os.path.abspath(args.config)
     from mitmproxy import options
     from mitmproxy.tools.dump import DumpMaster
-    from .mitm_addon import RedactGuardAddon
+    from .mitm_addon import GizliKalsinAddon
 
     async def main():
         opts = options.Options(listen_host=s.proxy_host, listen_port=s.proxy_port,
@@ -174,18 +175,18 @@ def cmd_proxy(args) -> int:
         # these options are defined by mitmproxy's own addons, so set them after loading
         master.options.update(allow_hosts=[PROXY_ALLOW_HOSTS], connection_strategy="lazy",
                               ssl_insecure=False,
-                              # HTTP/1.1 on both sides unless REDACT_GUARD_HTTP2=1: rewritten SSE
+                              # HTTP/1.1 on both sides unless GIZLI_KALSIN_HTTP2=1: rewritten SSE
                               # streams over h2 (e.g. via a TLS-inspecting proxy) may not end cleanly
-                              http2=os.environ.get("REDACT_GUARD_HTTP2") == "1")
+                              http2=_env("HTTP2") == "1")
         if bundle:
             master.options.update(ssl_verify_upstream_trusted_ca=bundle)
         if up.url:
-            # chain behind the existing proxy: Claude Code -> redact-guard -> your proxy -> internet
+            # chain behind the existing proxy: Claude Code -> gizli-kalsin -> your proxy -> internet
             master.options.update(mode=[f"upstream:{up.url}"])
             if creds:
                 master.options.update(upstream_auth=creds)
-        master.addons.add(RedactGuardAddon())
-        logging.getLogger("redact_guard").info(
+        master.addons.add(GizliKalsinAddon())
+        logging.getLogger("gizli_kalsin").info(
             '{"event":"proxy_listening","host":"%s","port":%d,"ca":"%s"}', s.proxy_host,
             s.proxy_port, ca.replace("\\", "/"))
         await master.run()
@@ -272,7 +273,7 @@ def cmd_audit(args) -> int:
             git_people = st.counts.get("PERSON", 0) + st.counts.get("EMAIL", 0)
         except Exception:
             pass
-    print(f"redact-guard audit: {root}")
+    print(f"gizli-kalsin audit: {root}")
     print(f"  files scanned: {files}   values substituted: {sum(totals.values())}")
     print("  by class: " + (", ".join(f"{k}={v}" for k, v in totals.most_common()) or "none"))
     if git_people:
@@ -286,7 +287,7 @@ def cmd_audit(args) -> int:
         print("  add a custom pattern or report the format. Values are not printed.")
         for line in review[:args.top * 3]:
             print(line)
-    print("\nNext: `redact-guard scan <file>` shows exactly what the model would see for one file.")
+    print("\nNext: `gizli-kalsin scan <file>` shows exactly what the model would see for one file.")
     return 0
 
 
@@ -305,11 +306,11 @@ def cmd_digest(args) -> int:
 
 
 def main(argv=None) -> int:
-    logging.basicConfig(level=os.environ.get("REDACT_GUARD_LOG", "INFO"),
+    logging.basicConfig(level=_env("LOG", "INFO"),
                         format="%(message)s", stream=sys.stderr or open(os.devnull, "w"))
-    # mitmproxy logs every client/server connect at INFO; keep logs to redact-guard's own events
-    logging.getLogger("mitmproxy").setLevel(os.environ.get("REDACT_GUARD_MITM_LOG", "WARNING"))
-    ap = argparse.ArgumentParser(prog="redact-guard")
+    # mitmproxy logs every client/server connect at INFO; keep logs to gizli-kalsin's own events
+    logging.getLogger("mitmproxy").setLevel(_env("MITM_LOG", "WARNING"))
+    ap = argparse.ArgumentParser(prog="gizli-kalsin")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("serve", help="run the redacting gateway")
     sp.add_argument("-c", "--config")

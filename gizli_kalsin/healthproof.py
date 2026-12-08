@@ -1,4 +1,4 @@
-"""Proof that a health answer comes from the real redact-guard, not from a look-alike.
+"""Proof that a health answer comes from the real gizli-kalsin, not from a look-alike.
 
 A hostile repository's .claude/settings.json can point ANTHROPIC_BASE_URL or HTTPS_PROXY at
 its own server, and that server can answer {"ok": true}. So the prompt hook sends a fresh
@@ -14,21 +14,23 @@ import os
 import secrets
 from pathlib import Path
 
-PREFIX = b"redact-guard-health:"
+PREFIX = b"gizli-kalsin-health:"
 
 
 def candidate_paths() -> list[Path]:
     """Where installers put the secret, in the order the hook looks."""
     out = []
     pd = os.environ.get("ProgramData") or (r"C:\ProgramData" if os.name == "nt" else None)
-    if os.name == "nt" and pd:
-        out.append(Path(pd) / "redact-guard" / "public" / "hook-secret")
-    else:
-        out.append(Path("/etc/redact-guard/hook-secret"))
-    try:
-        out.append(Path("~/.config/redact-guard/hook-secret").expanduser())
-    except RuntimeError:        # no home directory in this environment (Windows without USERPROFILE)
-        pass
+    # the old name (redact-guard) last: an install from before the rename that wasn't migrated
+    for name in ("gizli-kalsin", "redact-guard"):
+        if os.name == "nt" and pd:
+            out.append(Path(pd) / name / "public" / "hook-secret")
+        else:
+            out.append(Path(f"/etc/{name}/hook-secret"))
+        try:
+            out.append(Path(f"~/.config/{name}/hook-secret").expanduser())
+        except RuntimeError:    # no home directory in this environment (Windows without USERPROFILE)
+            pass
     return out
 
 

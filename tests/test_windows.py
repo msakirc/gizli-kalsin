@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from redact_guard import policy as P
-from redact_guard.vault import ALL_CLASSES
+from gizli_kalsin import policy as P
+from gizli_kalsin.vault import ALL_CLASSES
 
 ROOT = Path(__file__).resolve().parents[1]
 

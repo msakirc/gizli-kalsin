@@ -9,9 +9,9 @@ pytest.importorskip("mitmproxy")
 from mitmproxy.test import tflow  # noqa: E402
 from mitmproxy import websocket  # noqa: E402
 
-from redact_guard.engine import LeakDetected  # noqa: E402
-from redact_guard.uplink import UplinkRedactor  # noqa: E402
-from redact_guard.vault import TOKEN_RE  # noqa: E402
+from gizli_kalsin.engine import LeakDetected  # noqa: E402
+from gizli_kalsin.uplink import UplinkRedactor  # noqa: E402
+from gizli_kalsin.vault import TOKEN_RE  # noqa: E402
 
 REAL = ["Xk9#mP2$vL8q", "10.0.4.17", "orders_admin", "/home/omer", "ayse.demir@acme-corp.com.tr"]
 
@@ -93,11 +93,11 @@ def test_uplink_canary(redactor, fixtures):
 # ------------------------------------------------------------------ addon
 @pytest.fixture
 def addon(tmp_path, monkeypatch):
-    monkeypatch.setenv("REDACT_GUARD_EPHEMERAL", "1")
-    monkeypatch.delenv("REDACT_GUARD_CONFIG", raising=False)
-    monkeypatch.delenv("REDACT_GUARD_TEST_UPSTREAM", raising=False)
-    from redact_guard.mitm_addon import RedactGuardAddon
-    a = RedactGuardAddon()
+    monkeypatch.setenv("GIZLI_KALSIN_EPHEMERAL", "1")
+    monkeypatch.delenv("GIZLI_KALSIN_CONFIG", raising=False)
+    monkeypatch.delenv("GIZLI_KALSIN_TEST_UPSTREAM", raising=False)
+    from gizli_kalsin.mitm_addon import GizliKalsinAddon
+    a = GizliKalsinAddon()
     a.audit = None
     return a
 
@@ -154,7 +154,7 @@ def test_addon_refuses_uninspectable_upload(addon):
 
 
 def test_addon_health(addon):
-    f = _req_flow("redact-guard.invalid", "/healthz", b"", method="GET")
+    f = _req_flow("gizli-kalsin.invalid", "/healthz", b"", method="GET")
     addon.request(f)
     assert f.response.status_code == 200 and json.loads(f.response.get_text())["mode"] == "proxy"
 
@@ -256,7 +256,7 @@ def test_render_proxy_mode(platform):
     env = s["env"]
     assert "ANTHROPIC_BASE_URL" not in env and "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" not in env
     assert env["https_proxy"] == env["HTTPS_PROXY"] == "http://127.0.0.1:8788"
-    assert env["NODE_EXTRA_CA_CERTS"] == "/x/ca.pem" and env["REDACT_GUARD_MODE"] == "proxy"
+    assert env["NODE_EXTRA_CA_CERTS"] == "/x/ca.pem" and env["GIZLI_KALSIN_MODE"] == "proxy"
     assert "disableRemoteControl" not in s
     # a proxy that holds replies until complete must not make Claude Code abort long replies
     fb, api = int(env["CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS"]), int(env["API_TIMEOUT_MS"])
@@ -268,8 +268,8 @@ def test_render_proxy_mode(platform):
 def _hook(env):
     base = {k: os.environ[k] for k in ("SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "TEMP", "TMP",
                                        "SYSTEMDRIVE") if k in os.environ}
-    base |= {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "REDACT_GUARD_MODE": "proxy",
-             "REDACT_GUARD_URL": "http://127.0.0.1:1", "HOME": "/nonexistent-home",
+    base |= {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIZLI_KALSIN_MODE": "proxy",
+             "GIZLI_KALSIN_URL": "http://127.0.0.1:1", "HOME": "/nonexistent-home",
              "USERPROFILE": "C:\\nonexistent-home"}
     base.update(env)
     return subprocess.run([sys.executable, str(ROOT / "hooks" / "guard.py"), "prompt-submit"],
@@ -297,11 +297,11 @@ def egress_addon(tmp_path, monkeypatch):
     cfg.write_text(f"vault: {{dir: {tmp_path}/s, key_file: {tmp_path}/s/key}}\n"
                    f"hook_secret_file: {tmp_path}/hs\n"
                    "egress: {enabled: true, ports: [443], allow: [registry.npmjs.org, '*.pythonhosted.org']}\n")
-    monkeypatch.setenv("REDACT_GUARD_CONFIG", str(cfg))
+    monkeypatch.setenv("GIZLI_KALSIN_CONFIG", str(cfg))
     import importlib
-    import redact_guard.mitm_addon as M
+    import gizli_kalsin.mitm_addon as M
     importlib.reload(M)
-    return M.RedactGuardAddon()
+    return M.GizliKalsinAddon()
 
 
 @pytest.mark.parametrize("host,port,ok", [("registry.npmjs.org", 443, True),
@@ -325,7 +325,7 @@ def test_egress_off_by_default(addon):
 
 
 def test_doctor_reports_held_replies(monkeypatch):
-    from redact_guard import doctor
+    from gizli_kalsin import doctor
 
     class R:
         def __init__(self):
@@ -354,7 +354,7 @@ def test_doctor_reports_held_replies(monkeypatch):
 
 
 def test_doctor_flags_stale_shell_ca(monkeypatch, tmp_path):
-    from redact_guard import doctor
+    from gizli_kalsin import doctor
 
     class R:
         def __init__(self):
