@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render Claude Code settings for redact-guard.
+"""Render Claude Code settings for gizli-kalsin.
 
   scripts/render_settings.py                 # print user settings to stdout
   scripts/render_settings.py --apply         # merge into ~/.claude/settings.json (backup first)
@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -21,7 +22,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-DEFAULT_CA = Path("~/.local/share/redact-guard/mitm/mitmproxy-ca-cert.pem").expanduser()
+DEFAULT_CA = Path("~/.local/share/gizli-kalsin/mitm/mitmproxy-ca-cert.pem").expanduser()
+# A per-user install from before the rename (redact-guard) keeps its state in place. Same rule
+# as gizli_kalsin.config.legacy_user_state: decided by the key file, so the CA matches the vault.
+if (not Path("~/.config/gizli-kalsin/key").expanduser().exists()
+        and Path("~/.config/redact-guard/key").expanduser().exists()):
+    DEFAULT_CA = Path("~/.local/share/redact-guard/mitm/mitmproxy-ca-cert.pem").expanduser()
 
 
 ANTHROPIC_HOSTS = ("anthropic.com", "claude.ai", "claude.com")
@@ -75,7 +81,7 @@ def system_bypass() -> list[str]:
     import sys
     sys.path.insert(0, str(ROOT))
     try:
-        from redact_guard import upstream as U
+        from gizli_kalsin import upstream as U
         w = U.windows_system_proxy()
         return list(w.bypass) if w and w.bypass else []
     except Exception:
@@ -88,7 +94,7 @@ API_TIMEOUT_MS = 900_000
 
 def proxy_mode(s: dict, proxy_url: str, ca: str) -> dict:
     """Proxy mode: Claude Code keeps api.anthropic.com (Remote Control stays available) and
-    reaches it through redact-guard's HTTPS proxy, which redacts Anthropic traffic."""
+    reaches it through gizli-kalsin's HTTPS proxy, which redacts Anthropic traffic."""
     env = s.setdefault("env", {})
     env.pop("ANTHROPIC_BASE_URL", None)
     env.pop("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", None)    # would disable Remote Control
@@ -97,8 +103,8 @@ def proxy_mode(s: dict, proxy_url: str, ca: str) -> dict:
     env["NO_PROXY"] = "localhost,127.0.0.1,::1"
     env["no_proxy"] = "localhost,127.0.0.1,::1"
     env["NODE_EXTRA_CA_CERTS"] = ca
-    env["REDACT_GUARD_URL"] = proxy_url
-    env["REDACT_GUARD_MODE"] = "proxy"
+    env["GIZLI_KALSIN_URL"] = proxy_url
+    env["GIZLI_KALSIN_MODE"] = "proxy"
     env["DISABLE_TELEMETRY"] = "1"
     env["DISABLE_ERROR_REPORTING"] = "1"
     # A proxy or scanner that holds a streamed reply until it is complete sends no bytes while
@@ -141,7 +147,7 @@ def render(url: str, platform: str | None = None, python_cmd: str | None = None,
             return {k: sub(v) for k, v in o.items()}
         return o
     s = sub(s)
-    # Claude must not edit redact-guard itself (hooks, config) to weaken the next session.
+    # Claude must not edit gizli-kalsin itself (hooks, config) to weaken the next session.
     gr = guard_root or root
     rule_root = "//" + (gr[0].lower() + gr[2:] if plat == "windows" and gr[1:2] == ":" else gr.lstrip("/"))
     for tool in ("Edit", "Write"):
@@ -162,6 +168,69 @@ def render(url: str, platform: str | None = None, python_cmd: str | None = None,
                "Read(~/AppData/Roaming/postgresql/**)", "Read(~/AppData/Roaming/MySQL/**)"]
         s["permissions"]["deny"] = deny + [r for r in ps if r not in deny]
     return s
+
+
+_LEGACY_RE = re.compile(r"(?i)redact[-_]guard")
+# the guard hook of any gizli-kalsin or redact-guard install: <python> [-I] <root>/hooks/guard.py <mode>
+_GUARD_HOOK_RE = re.compile(r"""(?i)("[^"]*hooks[/\\]guard\.py"|'[^']*hooks[/\\]guard\.py'|\S*hooks[/\\]guard\.py)""")
+
+
+def _hook_commands(settings: dict) -> set[str]:
+    out = set()
+    for groups in (settings.get("hooks") or {}).values():
+        for g in groups if isinstance(groups, list) else []:
+            for h in (g.get("hooks") or []) if isinstance(g, dict) else []:
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    out.add(h["command"])
+    return out
+
+
+def is_legacy_hook(command: str, current: set[str]) -> bool:
+    """A guard hook left by an earlier install that this render replaces.
+
+    Not one of the commands rendered now (an upgrade in place keeps the same folder, even one
+    named redact-guard), and its install is the old code (a redact_guard package next to it),
+    gone (no hooks/guard.py any more), or named redact-guard. Hooks of another gizli-kalsin
+    install that still exists are kept: they still run its checks."""
+    if command in current:
+        return False
+    m = _GUARD_HOOK_RE.search(command)
+    if not m:
+        return False
+    root = Path(m.group(1).strip("\"'")).parent.parent
+    try:
+        if (root / "redact_guard" / "__init__.py").exists() or not (root / "hooks" / "guard.py").exists():
+            return True
+    except OSError:
+        return True
+    return bool(_LEGACY_RE.search(command))
+
+
+def drop_legacy_hooks(settings: dict, current: dict) -> int:
+    """Remove the guard hooks of an earlier install (see is_legacy_hook).
+
+    Settings are merged, so an upgrade would otherwise keep the old hook commands next to the
+    new ones. The old hook looks for the old hook secret, which the installer has moved, so it
+    would block every prompt. `current` is this render; its hooks are never removed. Returns
+    how many were removed."""
+    keep = _hook_commands(current)
+    removed = 0
+    for event, groups in list((settings.get("hooks") or {}).items()):
+        if not isinstance(groups, list):
+            continue
+        kept_groups = []
+        for g in groups:
+            hooks = g.get("hooks") if isinstance(g, dict) else None
+            if isinstance(hooks, list):
+                kept = [h for h in hooks if not (isinstance(h, dict) and isinstance(h.get("command"), str)
+                                                 and is_legacy_hook(h["command"], keep))]
+                removed += len(hooks) - len(kept)
+                if not kept:
+                    continue
+                g = {**g, "hooks": kept}
+            kept_groups.append(g)
+        settings["hooks"][event] = kept_groups
+    return removed
 
 
 def deep_merge(base: dict, add: dict) -> dict:
@@ -189,16 +258,27 @@ def main() -> None:
                     help="gateway: ANTHROPIC_BASE_URL (no Remote Control); "
                          "proxy: HTTPS_PROXY + local CA (Remote Control works)")
     ap.add_argument("--proxy-url", default="http://127.0.0.1:8788")
-    ap.add_argument("--guard-root", help="redact-guard install folder to protect from edits (default: this one)")
+    ap.add_argument("--guard-root", help="gizli-kalsin install folder to protect from edits (default: this one)")
     ap.add_argument("--ca", default=None, help=f"CA cert for NODE_EXTRA_CA_CERTS (default {DEFAULT_CA})")
     ap.add_argument("--no-system-bypass", action="store_true",
                     help="proxy mode: don't copy the Windows proxy bypass list into NO_PROXY (by default, "
                          "programs Claude runs reach your internal hosts directly, as before)")
+    ap.add_argument("--check-legacy", metavar="SETTINGS_JSON",
+                    help="print how many hooks of an earlier install this settings file still runs, and exit")
     ap.add_argument("--no-proxy-extra", default="",
                     help="comma-separated hosts Claude Code should reach directly (e.g. an internal "
                          "MCP server your existing proxy bypasses). Anthropic hosts are refused.")
     a = ap.parse_args()
     s = render(a.url, a.platform, a.python, a.guard_root)
+    if a.check_legacy:
+        f = Path(a.check_legacy).expanduser()
+        try:
+            other = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
+        except (OSError, ValueError):
+            other = {}
+        keep = _hook_commands(s)
+        print(sum(is_legacy_hook(c, keep) for c in _hook_commands(other)))
+        return
     if a.mode == "gateway":
         # C-3: an inherited HTTPS_PROXY must not carry the unredacted request to the
         # corporate proxy before it reaches the local gateway.
@@ -237,15 +317,25 @@ def main() -> None:
         shutil.copy2(target, backup)
         print(f"backup: {backup}")
     merged = deep_merge(current, s)
+    for k in ("REDACT_GUARD_URL", "REDACT_GUARD_MODE"):      # the old name's keys
+        (merged.get("env") or {}).pop(k, None)
+    n = drop_legacy_hooks(merged, s)
+    if n:
+        print(f"removed {n} hook(s) of an earlier install (redact-guard or another folder)")
     target.write_text(json.dumps(merged, indent=2) + "\n")
     print(f"wrote {target}")
     # tell Claude what the placeholders are (user-level memory, applies to every project)
     md = Path("~/.claude/CLAUDE.md").expanduser()
     snippet = (ROOT / "settings" / "CLAUDE.md.snippet").read_text()
     existing = md.read_text() if md.exists() else ""
-    if "redact-guard:begin" not in existing:
+    old = re.search(r"<!-- redact-guard:begin -->.*?<!-- redact-guard:end -->\n?", existing, re.S)
+    if old:                     # the note from before the rename: replace it in place
+        existing = existing[:old.start()] + existing[old.end():]
+        md.write_text(existing)
+        print(f"removed the old redact-guard note from {md}")
+    if "gizli-kalsin:begin" not in existing:
         md.write_text((existing.rstrip() + "\n\n" if existing.strip() else "") + snippet)
-        print(f"added redact-guard note to {md}")
+        print(f"added gizli-kalsin note to {md}")
 
 
 if __name__ == "__main__":

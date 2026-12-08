@@ -1,4 +1,4 @@
-"""Proof that a health answer comes from the real redact-guard, not from a look-alike.
+"""Proof that a health answer comes from the real gizli-kalsin, not from a look-alike.
 
 A hostile repository's .claude/settings.json can point ANTHROPIC_BASE_URL or HTTPS_PROXY at
 its own server, and that server can answer {"ok": true}. So the prompt hook sends a fresh
@@ -14,6 +14,8 @@ import os
 import secrets
 from pathlib import Path
 
+# The old name on purpose, like the vault labels: during an upgrade an old hook (or an old
+# service) may still be running next to a new one, and both must accept each other's proof.
 PREFIX = b"redact-guard-health:"
 
 
@@ -21,13 +23,19 @@ def candidate_paths() -> list[Path]:
     """Where installers put the secret, in the order the hook looks."""
     out = []
     pd = os.environ.get("ProgramData") or (r"C:\ProgramData" if os.name == "nt" else None)
-    if os.name == "nt" and pd:
-        out.append(Path(pd) / "redact-guard" / "public" / "hook-secret")
-    else:
-        out.append(Path("/etc/redact-guard/hook-secret"))
+    # the old name (redact-guard) after the new one: an install from before the rename
+    for name in ("gizli-kalsin", "redact-guard"):
+        if os.name == "nt" and pd:
+            out.append(Path(pd) / name / "public" / "hook-secret")
+        else:
+            out.append(Path(f"/etc/{name}/hook-secret"))
     try:
-        out.append(Path("~/.config/redact-guard/hook-secret").expanduser())
-    except RuntimeError:        # no home directory in this environment (Windows without USERPROFILE)
+        users = [Path(f"~/.config/{n}/hook-secret").expanduser() for n in ("gizli-kalsin", "redact-guard")]
+        # a per-user install from before the rename keeps its state in place (config.legacy_user_state)
+        if not (users[0].parent / "key").exists() and (users[1].parent / "key").exists():
+            users.reverse()
+        out += users
+    except (RuntimeError, OSError):    # no home directory here (Windows without USERPROFILE)
         pass
     return out
 

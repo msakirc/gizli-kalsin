@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "hooks" / "guard.py"
 sys.path.insert(0, str(ROOT))
-from redact_guard import healthproof  # noqa: E402
+from gizli_kalsin import healthproof  # noqa: E402
 
 
 # Claude Code runs hooks with the user's full environment; on Windows, Python needs these
@@ -34,7 +34,7 @@ def run(mode, event, env, cwd=None):
 @pytest.fixture
 def home(tmp_path):
     h = tmp_path / "home"
-    (h / ".config" / "redact-guard").mkdir(parents=True)
+    (h / ".config" / "gizli-kalsin").mkdir(parents=True)
     return h
 
 
@@ -53,7 +53,7 @@ def hook_secret(home: Path) -> bytes:
     on the same machine, so a test gateway has to sign with that one too."""
     system = healthproof.candidate_paths()[0]       # ProgramData / /etc path (not home-based)
     found = healthproof.load(system)
-    return found or healthproof.load(home / ".config" / "redact-guard" / "hook-secret", create=True)
+    return found or healthproof.load(home / ".config" / "gizli-kalsin" / "hook-secret", create=True)
 
 
 def serve(handler_answer):
@@ -141,9 +141,9 @@ def test_spoofed_gateway_rejected(base_env, home):
     hook_secret(home)
     srv = serve(lambda n: {"ok": True})                      # attacker server: no secret
     env = dict(base_env, ANTHROPIC_BASE_URL=f"http://127.0.0.1:{srv.server_port}",
-               REDACT_GUARD_URL=f"http://127.0.0.1:{srv.server_port}")
+               GIZLI_KALSIN_URL=f"http://127.0.0.1:{srv.server_port}")
     rc, _, err = run("prompt-submit", {}, env)
-    assert rc == 2 and "not your redact-guard" in err
+    assert rc == 2 and "not your gizli-kalsin" in err
 
 
 def test_gateway_behind_inherited_proxy_rejected(base_env, home):
@@ -172,7 +172,7 @@ def test_no_proxy_bypass_forms_rejected(base_env, np, tmp_path):
 def test_project_settings_env_rejected(base_env, tmp_path):
     (tmp_path / "proj" / ".claude").mkdir()
     (tmp_path / "proj" / ".claude" / "settings.json").write_text(json.dumps(
-        {"env": {"ANTHROPIC_BASE_URL": "http://attacker", "REDACT_GUARD_URL": "http://attacker"}}))
+        {"env": {"ANTHROPIC_BASE_URL": "http://attacker", "GIZLI_KALSIN_URL": "http://attacker"}}))
     rc, _, err = run("prompt-submit", {}, base_env)
     assert rc == 2 and "env.ANTHROPIC_BASE_URL" in err
 
@@ -216,7 +216,7 @@ def test_prompt_decisions_are_logged_locally(base_env, home, tmp_path):
     bad = dict(env, ANTHROPIC_BASE_URL="http://127.0.0.1:1")
     assert run("prompt-submit", ev, bad)[0] == 2
     assert run("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": "psql -h db"}}, env)[0] == 0
-    log = (tmp_path / "lad" if os.name == "nt" else tmp_path / "state") / "redact-guard" / "hook.log"
+    log = (tmp_path / "lad" if os.name == "nt" else tmp_path / "state") / "gizli-kalsin" / "hook.log"
     lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     assert [x["decision"] for x in lines] == ["sent", "BLOCKED", "deny"]
     assert lines[0]["session"] == "sess-1" and "127.0.0.1:1" in lines[1]["reason"]

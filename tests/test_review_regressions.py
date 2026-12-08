@@ -6,8 +6,8 @@ import os
 
 import pytest
 
-from redact_guard.engine import Redactor
-from redact_guard.vault import ALL_CLASSES, Vault
+from gizli_kalsin.engine import Redactor
+from gizli_kalsin.vault import ALL_CLASSES, Vault
 
 PW = "Hunter2Plain0ld"
 
@@ -89,7 +89,7 @@ def test_known_secret_variants_caught(variant):
 
 
 def test_canary_catches_case_variant():
-    from redact_guard.engine import LeakDetected
+    from gizli_kalsin.engine import LeakDetected
     r = fresh()
     r.tokenize("DB_PASSWORD=Zq8wLm2xKp")
     r._exact_index()
@@ -103,7 +103,7 @@ def test_pgpass_like_line_does_not_crash_prefix_splitter():
 
 
 def test_vault_key_dump_refused_by_canary():
-    from redact_guard.engine import LeakDetected
+    from gizli_kalsin.engine import LeakDetected
     key = os.urandom(48)
     r = Redactor(Vault(key))
     for dump in (key.hex(), " ".join(f"{b:02x}" for b in key), "-".join(f"{b:02X}" for b in key)):
@@ -148,7 +148,7 @@ def test_pathological_input_is_fast(text):
 
 
 def test_split_safe_holds_from_token_start():
-    from redact_guard.sse import split_safe
+    from gizli_kalsin.sse import split_safe
     assert split_safe("pw is RDX_SECR") == ("pw is ", "RDX_SECR")
     assert split_safe("x RDX_SECRET_0123") == ("x ", "RDX_SECRET_0123")
     assert split_safe("done RDX_SECRET_0123456789ab") == ("done RDX_SECRET_0123456789ab", "")
@@ -183,25 +183,25 @@ ORDINARY = [
 
 @pytest.mark.parametrize("cmd", EVASIONS)
 def test_db_evasions_blocked(cmd):
-    from redact_guard import policy as P
+    from gizli_kalsin import policy as P
     assert P.check_shell_command(cmd), cmd
 
 
 @pytest.mark.parametrize("cmd", ORDINARY)
 def test_ordinary_dev_commands_allowed(cmd):
-    from redact_guard import policy as P
+    from gizli_kalsin import policy as P
     assert P.check_shell_command(cmd) is None, (cmd, P.check_shell_command(cmd))
 
 
 def test_mcp_inputs_checked():
-    from redact_guard import policy as P
+    from gizli_kalsin import policy as P
     assert P.check_tool("ReadMcpResourceTool", {"server": "x", "uri": "postgres://db/users"})
     assert P.check_tool("mcp__acme__run", {"query": "select * from users"})
     assert P.check_tool("mcp__jira__search", {"query": "project = OPS and status = Open"}) is None
 
 
 def test_numeric_windows_username_is_user_everywhere():
-    from redact_guard import detectors as D
+    from gizli_kalsin import detectors as D
     cfg = D.DetectorConfig()
     cfg.own_usernames = ["10000000146"]               # TCKN-shaped account name
     r = Redactor(Vault(os.urandom(48)), cfg)
@@ -220,8 +220,8 @@ def test_numeric_domain_user_without_config():
 
 def test_shipped_config_keeps_builtin_internal_domains():
     from pathlib import Path
-    from redact_guard import config as C
-    s = C.load(str(Path(__file__).resolve().parents[1] / "config" / "redact-guard.yaml"))
+    from gizli_kalsin import config as C
+    s = C.load(str(Path(__file__).resolve().parents[1] / "config" / "gizli-kalsin.yaml"))
     assert ".rds.amazonaws.com" in s.detector.internal_domains and ".internal" in s.detector.internal_domains
 
 
@@ -257,14 +257,14 @@ def test_hook_health_does_not_build_tls_context(monkeypatch):
     port = srv.server_port
     assert g._health(f"http://127.0.0.1:{port}/healthz?nonce=n", None)["path"] == "/healthz?nonce=n"
     # through an HTTP proxy: absolute-URI request line
-    assert g._health("http://redact-guard.invalid/healthz?nonce=n", f"http://127.0.0.1:{port}")["path"] \
-        == "http://redact-guard.invalid/healthz?nonce=n"
+    assert g._health("http://gizli-kalsin.invalid/healthz?nonce=n", f"http://127.0.0.1:{port}")["path"] \
+        == "http://gizli-kalsin.invalid/healthz?nonce=n"
     srv.shutdown()
 
 
 @pytest.mark.parametrize("entry", [".acme.com.tr", "acme.com.tr", "*.acme.com.tr", "ACME.com.tr"])
 def test_internal_domain_suffix_forms(entry):
-    from redact_guard import detectors as D
+    from gizli_kalsin import detectors as D
     cfg = D.DetectorConfig()
     cfg.internal_domains = cfg.internal_domains + [entry]
     r = Redactor(Vault(os.urandom(48)), cfg)
@@ -289,19 +289,19 @@ CODE_SEARCHES_FOR_DB_NAMES = [
 
 @pytest.mark.parametrize("cmd", CODE_SEARCHES_FOR_DB_NAMES)
 def test_searching_for_database_names_is_allowed(cmd):
-    from redact_guard import policy as P
+    from gizli_kalsin import policy as P
     assert P.check_shell_command(cmd) is None, (cmd, P.check_shell_command(cmd))
 
 
 def test_own_blocked_message_is_not_blocked_again():
-    from redact_guard import policy as P
+    from gizli_kalsin import policy as P
     msg = P.blocked_command(P.BLOCKED_REASON_MSG.format(reason="database client `mysql` is not allowed"))
     assert P.check_shell_command(msg) is None
     assert P.check_tool("Bash", {"command": msg}) is None
 
 
 def test_mirror_keeps_plain_names_and_hosts_readable():
-    from redact_guard.uplink import UplinkRedactor
+    from gizli_kalsin.uplink import UplinkRedactor
     r = fresh()
     u = UplinkRedactor(r)
     r.tokenize("username: ordersdb\nDB_USER=svc_orders_prod\n")

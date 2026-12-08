@@ -65,6 +65,9 @@ class Vault:
     def __init__(self, key: bytes, path: Path | None = None, min_exact_len: int = 6):
         if len(key) < 32:
             raise ValueError("vault key must be at least 32 bytes")
+        # The labels keep the project's old name (redact-guard) on purpose: they are part of
+        # the key derivation, so renaming them would change every token and lock existing
+        # vaults. Do not "fix" them.
         self._tok_key = hmac.new(key, b"redact-guard/token", hashlib.sha256).digest()
         # Fragments of the raw key as hex and base64: if any shows up in an outgoing request,
         # someone dumped the key file (od/xxd/base64/.hex()) and the request is refused.
@@ -172,7 +175,7 @@ def load_or_create_key(path: Path) -> bytes:
             return path.read_bytes()
         except PermissionError as e:
             raise PermissionError(
-                f"{path} exists but this account can't read it. If an older redact-guard created it, "
+                f"{path} exists but this account can't read it. If an older gizli-kalsin created it, "
                 f"re-run the installer (it repairs the permissions)") from e
     key = os.urandom(48)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)

@@ -1,7 +1,10 @@
-# Independent adversarial review: findings and status
+# Adversarial review: findings and status
 
-An independent reviewer worked only from the code and its behaviour, using the checklist in
-[SECURITY-REVIEW.md](SECURITY-REVIEW.md). It attacked a copy of redact-guard through the real
+**Who reviewed it.** The reviewer was a separate AI agent (a Claude subagent), set up as an
+attacker. It was not an independent human review or an external audit. It worked only from the
+code and its behaviour, using the checklist in
+[SECURITY-REVIEW.md](SECURITY-REVIEW.md). It attacked a copy of the project (then called
+redact-guard) through the real
 Claude Code CLI 2.1.329 with a scripted prompt-injection model, plus unit-level probes. The
 result was **3 Critical, 7 High, 7 Medium and 5 Low** findings. The reviewer's verdict was
 "not safe to rely on as described".
@@ -35,7 +38,7 @@ Status values:
 | ID | Sev | Finding | Status | What changed |
 |---|---|---|---|---|
 | B-1 | Critical | A token in URL userinfo (`https://ghp_…@github.com`) was classed USER and restored into shell commands | **Fixed** | A user part with no password (except ssh/sftp/scp), or one that looks like a token, is now SECRET. Every non-file restore also withholds any value that looks like a credential, whatever its class. |
-| F-1 | Critical | Bash could hex-dump the vault key and the vault, and the model side decrypted every secret | **Fixed** (isolated install) / **Mitigated** (per-user) | Isolated installs are now the default:<br>• Windows: SYSTEM task, state ACL'd to SYSTEM and Administrators.<br>• Linux: `redact-guard` system user, `/var/lib/redact-guard` 0700.<br>Both verified: the user gets "Permission denied", and globs can't list the folder.<br>Per-user installs also get: the canary refuses key bytes in hex (od/xxd/hexdump/`.hex()`/separated) and base64; glob, 8.3 short-name and `$HOME` forms of vault paths are blocked; `doctor` reports key readability. |
+| F-1 | Critical | Bash could hex-dump the vault key and the vault, and the model side decrypted every secret | **Fixed** (isolated install) / **Mitigated** (per-user) | Isolated installs are now the default:<br>• Windows: SYSTEM task, state ACL'd to SYSTEM and Administrators.<br>• Linux: `gizli-kalsin` system user, `/var/lib/gizli-kalsin` 0700.<br>Both verified (under the old name, redact-guard): the user gets "Permission denied", and globs can't list the folder.<br>Per-user installs also get: the canary refuses key bytes in hex (od/xxd/hexdump/`.hex()`/separated) and base64; glob, 8.3 short-name and `$HOME` forms of vault paths are blocked; `doctor` reports key readability. |
 | E-1 | Critical | Local DB files readable through scripts or innocent names | **Mitigated / Boundary** | The hook recognises DB files by magic bytes (SQLite, pg_dump, Redis RDB, Berkeley DB, Access, DuckDB, MDF) under any name. That covers Read and any path in a shell command.<br>Shell checks also block `-m sqlite3`, `import sqlite3` and `__import__(`. Scripts Claude writes that contain DB driver code are recorded and can't be run.<br>More file globs: SQLite `-wal`/`-shm`/`-journal`, backups, `*.sql.gz`.<br>The README states the limit honestly. |
 | C-1 | High | A hostile repo's `.claude/settings.json` redirected traffic, and the hook accepted `{"ok":true}` | **Fixed** | The prompt hook sends a nonce to the endpoint Claude Code will really use and requires HMAC(secret, nonce). The secret comes from a fixed path, never from env.<br>Project settings that set routing, interpreter or telemetry env, hooks, `apiKeyHelper` or `disableAllHooks` block the prompt.<br>Verified against the real proxy process and a spoofing server. |
 | C-2 | High | NO_PROXY forms (`api.anthropic.com:443`, `.anthropic.com.`, `*`, CIDR) bypassed proxy mode | **Fixed** | Normalised like Node: ports, trailing dots, `*.` and case stripped. `*`, IP ranges and anything that covers an Anthropic host are refused. ALL_PROXY is considered. |
@@ -79,8 +82,8 @@ These are the same limits the reviewer had:
 - Live Remote Control.
 - Docker / container mode.
 
-The Linux isolated install *was* run, with systemd stubbed:
+The Linux isolated install *was* run (under the old name, redact-guard), with systemd stubbed:
 - The service user owns a 0700 state folder.
 - The user gets "Permission denied" on the key.
-- The prompt hook verified the proof using `/etc/redact-guard/hook-secret`.
+- The prompt hook verified the proof using the hook secret in `/etc` (then `/etc/redact-guard/hook-secret`).
 - `doctor` passed every check except the sandbox dependencies, which really are missing there.

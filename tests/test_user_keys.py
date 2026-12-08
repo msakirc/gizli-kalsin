@@ -3,7 +3,7 @@ basicAuthenticationPassword and Spring/shell placeholders with defaults (${NAME:
 Uses the default config (no internal_domains), so this is the key-based safety net."""
 import pytest
 
-from redact_guard.vault import ALL_CLASSES
+from gizli_kalsin.vault import ALL_CLASSES
 
 FILES = ["user_keys.yaml", "user_keys.env", "user_keys.properties"]
 

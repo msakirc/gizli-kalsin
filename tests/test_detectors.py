@@ -4,7 +4,7 @@ import string
 
 import pytest
 
-from redact_guard.vault import ALL_CLASSES, TOKEN_RE, Vault
+from gizli_kalsin.vault import ALL_CLASSES, TOKEN_RE, Vault
 
 SECRETS_THAT_MUST_NOT_LEAK = {
     "app.env": ["S3cr3t!Pass", "app_user", "10.20.30.40", "r3d1sPa55w0rd", "cache.prod.internal",
@@ -84,7 +84,7 @@ def test_dictionary_word_password_not_sprayed_everywhere(redactor):
 
 
 def test_turkish_validators():
-    from redact_guard.detectors import iban_valid, luhn_valid, tckn_valid
+    from gizli_kalsin.detectors import iban_valid, luhn_valid, tckn_valid
     assert tckn_valid("10000000146")
     assert not tckn_valid("12345678901")
     assert iban_valid("TR330006100519786457841326")
@@ -105,7 +105,7 @@ def test_private_key_in_escaped_json(redactor):
 
 def test_fuzz_roundtrip():
     rnd = random.Random(1234)
-    from redact_guard.engine import Redactor
+    from gizli_kalsin.engine import Redactor
     r = Redactor(Vault(os.urandom(48)))
     pieces = ["password=", "token: ", "user=", "10.1.2.3", "a@b.co", "/home/x/", " ", "\n", "\"", "'",
               "RDX_", "postgres://u:p@h/db", "AKIA", "-----BEGIN", "=", ":", "{", "}", "eyJ", "+90 532"]
@@ -119,8 +119,8 @@ def test_fuzz_roundtrip():
 
 
 def test_vault_persists_encrypted(tmp_path):
-    from redact_guard.engine import Redactor
-    from redact_guard.vault import load_or_create_key
+    from gizli_kalsin.engine import Redactor
+    from gizli_kalsin.vault import load_or_create_key
     key = load_or_create_key(tmp_path / "key")
     if os.name != "nt":                                 # Windows uses an ACL (icacls), not mode bits
         assert (tmp_path / "key").stat().st_mode & 0o077 == 0

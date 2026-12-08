@@ -1,25 +1,25 @@
-# redact-guard configuration. Every key is optional.
+# gizli-kalsin configuration. Every key is optional.
 
 upstream: https://api.anthropic.com
 
-# Proxy mode (`python -m redact_guard proxy`): HTTPS proxy + local CA. Claude Code keeps
+# Proxy mode (`python -m gizli_kalsin proxy`): HTTPS proxy + local CA. Claude Code keeps
 # talking to api.anthropic.com, so Remote Control works; this proxy redacts it.
 proxy:
   host: 127.0.0.1
   port: 8788
-  # confdir: ~/.local/share/redact-guard/mitm      # local CA lives here (private key 0600)
+  # confdir: ~/.local/share/gizli-kalsin/mitm      # local CA lives here (private key 0600)
 
-# The proxy that's already on this machine. redact-guard sits in front of it:
-#   Claude Code -> redact-guard -> your existing proxy -> internet
-# Only Claude Code is pointed at redact-guard; every other program is unaffected.
+# The proxy that's already on this machine. gizli-kalsin sits in front of it:
+#   Claude Code -> gizli-kalsin -> your existing proxy -> internet
+# Only Claude Code is pointed at gizli-kalsin; every other program is unaffected.
 corporate_proxy:
-  url: auto        # auto = HTTPS_PROXY/HTTP_PROXY of redact-guard's environment, else the
+  url: auto        # auto = HTTPS_PROXY/HTTP_PROXY of gizli-kalsin's environment, else the
                    #        Windows system proxy. Or: none | http://proxy.corp:8080
   # auth_env: CORP_PROXY_AUTH   # env var holding "user:password" for a Basic-auth proxy
   ca: system       # trust the OS store + Mozilla when connecting upstream (needed for
                    # TLS-inspecting proxies: Zscaler, Netskope, ...). Or: certifi | /path/ca.pem
 
-# Gateway mode (`python -m redact_guard serve`): Claude Code uses ANTHROPIC_BASE_URL.
+# Gateway mode (`python -m gizli_kalsin serve`): Claude Code uses ANTHROPIC_BASE_URL.
 listen:
   host: 127.0.0.1          # container mode: 0.0.0.0 (see container/docker-compose.yml)
   port: 8787
@@ -34,12 +34,12 @@ listen:
 unknown_post: block
 
 vault:
-  dir: ~/.local/share/redact-guard     # encrypted token<->value map (0600)
-  key_file: ~/.config/redact-guard/key # 48 random bytes, created on first run (0600)
+  dir: ~/.local/share/gizli-kalsin     # encrypted token<->value map (0600)
+  key_file: ~/.config/gizli-kalsin/key # 48 random bytes, created on first run (0600)
   persist: true                        # false = forget everything on restart
   min_exact_len: 6
 
-audit_log: ~/.local/share/redact-guard/audit.jsonl   # counts and token classes only, never values
+audit_log: ~/.local/share/gizli-kalsin/audit.jsonl   # counts and token classes only, never values
 
 # image/PDF blocks can't be redacted. strip = replace with a note (default), allow = send.
 binary_blocks: strip
@@ -72,13 +72,13 @@ detectors:
   # public sites (gov portals, vendors), which Claude then can't look up on the web.
   extra_internal_domains: []          # e.g. [.acme.com.tr, .acme.io, .corp-internal-tld]
   allow_values: []                    # values never redacted
-  allow_digests: []                   # sha256 of values never redacted (`redact-guard digest`)
+  allow_digests: []                   # sha256 of values never redacted (`gizli-kalsin digest`)
   gitleaks: true                      # ~220 Gitleaks provider token rules (bundled, MIT)
   # gitleaks_rules: ~/my-gitleaks.toml
   allow_emails: []                    # e.g. [ci-bot@acme.io]
   allow_email_domains: []
   allow_users: []                     # e.g. [ubuntu, node, root]
-  # names_file: ~/.config/redact-guard/names.txt   # one person/customer name per line
+  # names_file: ~/.config/gizli-kalsin/names.txt   # one person/customer name per line
   custom: []
   #  - pattern: '\bACME-[0-9]{6}\b'         # whole match, or a (?P<value>...) group
   #    class: CUSTOM

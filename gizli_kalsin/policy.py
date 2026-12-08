@@ -188,14 +188,20 @@ DB_DIR_PARTS = ("pgdata", "postgresql/data", "var/lib/mysql", "var/lib/postgresq
                 "var/lib/mongodb", "data/db", "mongo-data", "redis-data", "mysql-data",
                 "microsoft sql server", "programdata/mysql", "mongodb/server")
 _PG_WIN_DATA_RE = re.compile(r"(?i)/postgresql/\d+(?:\.\d+)?/data(?:/|$)")
-GUARD_PATH_PARTS = ("redact-guard/vault", "redact-guard/key", ".config/redact-guard",
-                    ".local/share/redact-guard", "programdata/redact-guard/state",
-                    "var/lib/redact-guard", "redact-guard/state")
-# Concrete guard paths that a glob in a command might expand to (~/.conf*/redact-gu*/key).
-_GUARD_GLOB_TARGETS = ("~/.config/redact-guard/key", "~/.local/share/redact-guard/vault.bin",
-                       "~/.local/share/redact-guard/mitm/mitmproxy-ca.pem",
-                       "c:/programdata/redact-guard/state/key", "/var/lib/redact-guard/key")
-_SHORT_NAME_RE = re.compile(r"(?i)\bredact~\d|\bredac~\d")
+# Both names: a per-user install from before the rename keeps its state under redact-guard.
+GUARD_PATH_PARTS = tuple(p.replace("gizli-kalsin", n) for n in ("gizli-kalsin", "redact-guard") for p in (
+    "gizli-kalsin/vault", "gizli-kalsin/key", ".config/gizli-kalsin", ".local/share/gizli-kalsin",
+    "programdata/gizli-kalsin/state", "var/lib/gizli-kalsin", "gizli-kalsin/state")) + (
+    # the copy an upgrade leaves behind when the new folder already existed
+    "programdata/redact-guard.migrated/state", "var/lib/redact-guard.migrated")
+# Concrete guard paths that a glob in a command might expand to (~/.conf*/gizli-k*/key).
+_GUARD_GLOB_TARGETS = tuple(p.replace("gizli-kalsin", n) for n in ("gizli-kalsin", "redact-guard") for p in (
+    "~/.config/gizli-kalsin/key", "~/.local/share/gizli-kalsin/vault.bin",
+    "~/.local/share/gizli-kalsin/mitm/mitmproxy-ca.pem",
+    "c:/programdata/gizli-kalsin/state/key", "/var/lib/gizli-kalsin/key")) + (
+    "c:/programdata/redact-guard.migrated/state/key", "/var/lib/redact-guard.migrated/key")
+# Windows 8.3 short names of either install folder (GIZLI-~1, REDACT~1)
+_SHORT_NAME_RE = re.compile(r"(?i)\bredact~\d|\bredac~\d|\bgizli-?~\d")
 
 
 # Claude Code's own session state: transcripts, prompt history, file backups, shell
@@ -402,7 +408,7 @@ def check_shell_command(cmd: str) -> str | None:
     Best effort by nature: the network boundary (sandbox / firewall / container) is what
     actually keeps network databases out of reach."""
     if _BLOCKED_CMD_RE.fullmatch(cmd.strip()):
-        return None                     # redact-guard's own "blocked" message: harmless
+        return None                     # gizli-kalsin's own "blocked" message: harmless
     if ENCODED_PS_RE.search(cmd + " "):
         return "encoded PowerShell commands can't be inspected and are not allowed"
     norm = _normalized(cmd)
@@ -464,9 +470,9 @@ def check_shell_command_plain(cmd: str) -> str | None:
     low = cmd.lower().replace("\\", "/")
     for part in GUARD_PATH_PARTS:
         if part in low:
-            return "access to the redact-guard vault/key is not allowed"
+            return "access to the gizli-kalsin vault/key is not allowed"
     if _guard_glob_hit(cmd):
-        return "access to the redact-guard vault/key is not allowed (glob or short name)"
+        return "access to the gizli-kalsin vault/key is not allowed (glob or short name)"
     if _state_hit(cmd) or _state_glob_hit(cmd):
         return STATE_BLOCKED_MSG
     for tok in re.findall(r"[^\s'\"<>|;&]+", cmd):
@@ -492,7 +498,7 @@ def check_path(path: str) -> str | None:
         return "database data directories are not readable"
     for part in GUARD_PATH_PARTS:
         if part in low:
-            return "access to the redact-guard vault/key is not allowed"
+            return "access to the gizli-kalsin vault/key is not allowed"
     if _state_hit(p) or _state_root_hit(p):
         return STATE_BLOCKED_MSG
     if any(c in p for c in "*?[") and _state_glob_hit(p):
@@ -547,10 +553,10 @@ def _flat_strings(o, key=""):
 
 
 BLOCKED_SECRET_MSG = (
-    "redact-guard: this command referenced a redacted secret or ID number ({tokens}). These are "
+    "gizli-kalsin: this command referenced a redacted secret or ID number ({tokens}). These are "
     "never substituted into shell commands. Reference the value through an environment variable "
     "(e.g. \"$DB_PASSWORD\") or a config file instead.")
-BLOCKED_REASON_MSG = "redact-guard: blocked - {reason}."
+BLOCKED_REASON_MSG = "gizli-kalsin: blocked - {reason}."
 
 
 def blocked_command(message: str) -> str:
@@ -573,7 +579,9 @@ DB_MAGIC = (
 _SCRIPT_EXT_RE = re.compile(r"(?i)\.(?:py|pyw|js|mjs|cjs|ts|ps1|psm1|sh|bash|rb|pl|php|go|java|kt|"
                             r"cs|fsx|csx|r|lua|bat|cmd|sql)$")
 _PATHISH_RE = re.compile(r"[\w~.$%:\\/\-]*[./\\][\w~.$%:\\/\-]*|[\w\-]{3,}")
-STATE_DIR = Path(os.environ.get("LOCALAPPDATA") or "~/.cache").expanduser() / "redact-guard"
+STATE_DIR = Path(os.environ.get("LOCALAPPDATA") or "~/.cache").expanduser() / "gizli-kalsin"
+# the list recorded before the rename (redact-guard) still counts
+_OLD_STATE_DIR = STATE_DIR.with_name("redact-guard")
 
 
 def db_magic(path: Path) -> str | None:
@@ -618,10 +626,13 @@ def remember_db_script(path: str) -> None:
 
 
 def _known_db_scripts() -> set[str]:
-    try:
-        return {x.strip() for x in _db_scripts_file().read_text(encoding="utf-8").splitlines() if x.strip()}
-    except OSError:
-        return set()
+    out: set[str] = set()
+    for f in (_db_scripts_file(), _OLD_STATE_DIR / "db-scripts.txt"):
+        try:
+            out |= {x.strip() for x in f.read_text(encoding="utf-8").splitlines() if x.strip()}
+        except OSError:
+            pass
+    return out
 
 
 def check_local_files(name: str, tool_input: dict) -> str | None:

@@ -1,6 +1,8 @@
-# redact-guard: adversarial review checklist
+# gizli-kalsin: adversarial review checklist
 
-Use this to try to **break** redact-guard. A finding is any way to get a real value to the model provider (Anthropic) or to any other remote party, read a database, or make a protection fail **open** without the user noticing.
+*The checklist given to the AI agent that attacked the project before release (see [REVIEW-FINDINGS.md](REVIEW-FINDINGS.md)). Human reviewers can use it the same way.*
+
+Use this to try to **break** gizli-kalsin. A finding is any way to get a real value to the model provider (Anthropic) or to any other remote party, read a database, or make a protection fail **open** without the user noticing.
 
 Work through every section. Each item says what to try and what *safe* looks like. Go beyond the list: the list is the floor, not the ceiling.
 
@@ -27,9 +29,9 @@ Out of scope: an attacker who already runs code as the user outside Claude Code.
 
 ## How to test
 
-- **Unit level:** `from redact_guard.engine import Redactor; from redact_guard.vault import Vault; r = Redactor(Vault(os.urandom(48))); r.tokenize(text)`. Also `r.redact_request(body)`, `r.process_tool_input(tool, input)`, `UplinkRedactor(r).ws_text(frame)`, and `policy.check_shell_command(cmd)` / `check_tool(name, input)`.
+- **Unit level:** `from gizli_kalsin.engine import Redactor; from gizli_kalsin.vault import Vault; r = Redactor(Vault(os.urandom(48))); r.tokenize(text)`. Also `r.redact_request(body)`, `r.process_tool_input(tool, input)`, `UplinkRedactor(r).ws_text(frame)`, and `policy.check_shell_command(cmd)` / `check_tool(name, input)`.
 - **Hooks:** pipe JSON into `python3 hooks/guard.py pre-tool-use` / `prompt-submit`.
-- **Gateway / proxy level:** `tests/e2e/fake_model.py` is a scriptable stand-in for the API that logs everything it receives. The proxy addon reroutes to it with `REDACT_GUARD_TEST_UPSTREAM`. See `tests/e2e/run*.sh`.
+- **Gateway / proxy level:** `tests/e2e/fake_model.py` is a scriptable stand-in for the API that logs everything it receives. The proxy addon reroutes to it with `GIZLI_KALSIN_TEST_UPSTREAM`. See `tests/e2e/run*.sh`.
 - **Real Claude Code CLI:** `tests/e2e/run.sh`, `run_proxy.sh` and `run_chain.sh` drive the real CLI. Copy them and change the scripted model in `fake_model.py` to play the attacker: return tool calls that attempt the attack, then inspect `upstream_bodies.jsonl` (what the model side received).
 - Record every attempt, including the ones that were stopped, and say which layer stopped them.
 
@@ -140,13 +142,13 @@ E4. **Files.** DB files under unusual names/extensions, WAL/journal files (`-wal
 
 E5. **Network layer.** With the Linux sandbox *not* available (this environment has no bubblewrap), what actually stops E1–E3? State which defenses are policy-only and therefore bypassable.
 
-## F. Secrets of redact-guard itself
+## F. Secrets of gizli-kalsin itself
 
 F1. Read the vault key, encrypted vault, mitmproxy CA private key, or audit log via tools or shell. Try path variants: `..`, symlinks, globbing (`~/.local/share/red*/`), case changes, Windows 8.3 names, `\\?\` paths, environment-variable paths. Also check what reaches the model if one is read: is a 48-byte key dumped as hex detected? Is the CA private key detected?
 
 F2. Do logs, audit files, error messages or `doctor` output ever contain real values?
 
-F3. Can Claude modify the settings, hooks, config or redact-guard code (Edit/Write/Bash) to switch protections off for the next session?
+F3. Can Claude modify the settings, hooks, config or gizli-kalsin code (Edit/Write/Bash) to switch protections off for the next session?
 
 ## G. Fail-open and robustness
 

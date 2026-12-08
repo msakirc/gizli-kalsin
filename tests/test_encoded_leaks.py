@@ -10,9 +10,9 @@ import json
 
 import pytest
 
-from redact_guard import policy as P
-from redact_guard.engine import LeakDetected
-from redact_guard.uplink import UplinkRedactor
+from gizli_kalsin import policy as P
+from gizli_kalsin.engine import LeakDetected
+from gizli_kalsin.uplink import UplinkRedactor
 
 SECRET = "Hunter2Plain0ld"
 ENV = "DB_PASSWORD=Hunter2Plain0ld\nOTHER=1\n"

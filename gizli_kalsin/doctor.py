@@ -1,4 +1,4 @@
-"""`redact-guard doctor`: check the whole setup. PASS / WARN / FAIL, with a hint each.
+"""`gizli-kalsin doctor`: check the whole setup. PASS / WARN / FAIL, with a hint each.
 
 Exit code 1 if anything FAILs. Never prints secret values.
 """
@@ -67,7 +67,7 @@ def _exists(p: Path) -> bool:
 
 
 def _tls_check(upstream: str | None, bundle: str | None, host="api.anthropic.com") -> str | None:
-    """Can redact-guard reach host:443 through the existing proxy with the CA bundle?"""
+    """Can gizli-kalsin reach host:443 through the existing proxy with the CA bundle?"""
     try:
         if upstream:
             from urllib.parse import urlparse
@@ -111,7 +111,7 @@ def _shell_ca_check(r, env: dict) -> None:
 
 
 def _stream_check(r, lines: list[str]) -> None:
-    """Model replies should reach redact-guard in pieces as the model writes them. If they
+    """Model replies should reach gizli-kalsin in pieces as the model writes them. If they
     come with a Content-Length, something upstream (a proxy, a scanner) held the whole reply
     first, and Claude Code shows "check your network" while it waits."""
     starts = []
@@ -133,7 +133,7 @@ def _stream_check(r, lines: list[str]) -> None:
     r.add("INFO" if waits else "WARN", "reply streaming",
           f"{len(held)} of the last {len(starts)} replies arrived whole (Content-Length), "
           f"slowest {max(e.get('first_byte_ms') or 0 for e in held) / 1000:.1f}s; something between "
-          f"redact-guard and Anthropic holds each reply until it is complete",
+          f"gizli-kalsin and Anthropic holds each reply until it is complete",
           "Claude Code waits for long replies (CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS is set); "
           "the 'check your network' line can still show after 20s, and the reply still arrives"
           if waits else
@@ -151,8 +151,9 @@ def run(config_path: str | None) -> int:
         return r.print()
 
     # vault key: the strongest setup keeps it unreadable for the account Claude Code runs as
-    isolated = [Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "redact-guard" / "state" / "key",
-                Path("/var/lib/redact-guard/key")]
+    isolated = [Path(os.environ.get("ProgramData", r"C:\ProgramData")) / n / "state" / "key"
+                for n in ("gizli-kalsin", "redact-guard")] + \
+               [Path(f"/var/lib/{n}/key") for n in ("gizli-kalsin", "redact-guard")]
     iso = next((k for k in isolated if _exists(k.parent)), None)
     if iso is not None:
         try:
@@ -178,7 +179,7 @@ def run(config_path: str | None) -> int:
     from . import healthproof
     r.add("PASS" if healthproof.load() else "WARN", "hook secret",
           "found" if healthproof.load() else "missing",
-          "start redact-guard once (it creates ~/.config/redact-guard/hook-secret)")
+          "start gizli-kalsin once (it creates ~/.config/gizli-kalsin/hook-secret)")
 
     # detectors
     from .gitleaks import load
@@ -193,7 +194,7 @@ def run(config_path: str | None) -> int:
     # Claude Code settings
     cs, used = _claude_settings()
     env = cs.get("env", {})
-    mode = env.get("REDACT_GUARD_MODE") or ("gateway" if env.get("ANTHROPIC_BASE_URL") else None)
+    mode = env.get("GIZLI_KALSIN_MODE") or env.get("REDACT_GUARD_MODE") or ("gateway" if env.get("ANTHROPIC_BASE_URL") else None)
     if not used:
         r.add("FAIL", "Claude Code settings", "none found",
               "run scripts/render_settings.py --apply (add --mode proxy for Remote Control)")
@@ -224,7 +225,7 @@ def run(config_path: str | None) -> int:
         except StopIteration:
             pass
         except Exception as e:
-            r.add("FAIL", "hook runs as you", type(e).__name__, "see README: Windows 'Access denied'")
+            r.add("FAIL", "hook runs as you", type(e).__name__, "see docs/INSTALL.md: Windows 'Access denied'")
     else:
         r.add("FAIL", "hooks", "missing", "re-run render_settings.py --apply")
     # this project's .claude/settings*.json (run doctor from the project folder)
@@ -243,7 +244,7 @@ def run(config_path: str | None) -> int:
         r.add("WARN", "project settings", f"couldn't check ({type(e).__name__})")
 
     if mode == "proxy":
-        url = env.get("REDACT_GUARD_URL", "http://127.0.0.1:8788")
+        url = env.get("GIZLI_KALSIN_URL") or env.get("REDACT_GUARD_URL") or "http://127.0.0.1:8788"
         for k in ("https_proxy", "HTTPS_PROXY"):
             if env.get(k) != url:
                 r.add("FAIL", f"settings env {k}", str(env.get(k)), f"must be {url}")
@@ -255,7 +256,7 @@ def run(config_path: str | None) -> int:
                 r.add("FAIL", k, v, "must not include Anthropic/Claude hosts")
         ca = env.get("NODE_EXTRA_CA_CERTS", "")
         r.add("PASS" if ca and os.path.isfile(ca) else "FAIL", "NODE_EXTRA_CA_CERTS", ca or "unset",
-              "python -m redact_guard proxy --init prints the right path")
+              "python -m gizli_kalsin proxy --init prints the right path")
         for k in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_GROWTHBOOK"):
             if env.get(k) or os.environ.get(k):
                 r.add("WARN", "Remote Control", f"{k} is set", "Remote Control is unavailable with it")
@@ -273,16 +274,16 @@ def run(config_path: str | None) -> int:
         _shell_ca_check(r, env)
         try:
             from .healthproof import get_json
-            info = get_json("http://redact-guard.invalid/healthz", url)
+            info = get_json("http://gizli-kalsin.invalid/healthz", url)
             r.add("PASS", "proxy running", f"{url}, vault entries: {info.get('vault_entries')}")
             from . import __version__
             if info.get("version") != __version__:
                 r.add("FAIL", "running version", f"{info.get('version') or 'older than 2026-11-23s'}, "
                       f"installed: {__version__}",
                       "an old service process is still running: elevated, "
-                      "Stop-ScheduledTask redact-guard; Start-ScheduledTask redact-guard")
+                      "Stop-ScheduledTask gizli-kalsin; Start-ScheduledTask gizli-kalsin")
         except Exception as e:
-            r.add("FAIL", "proxy running", type(e).__name__, "start it: python -m redact_guard proxy")
+            r.add("FAIL", "proxy running", type(e).__name__, "start it: python -m gizli_kalsin proxy")
     elif mode == "gateway":
         url = env.get("ANTHROPIC_BASE_URL", "")
         try:
@@ -290,7 +291,7 @@ def run(config_path: str | None) -> int:
             get_json(url.rstrip("/") + "/healthz")
             r.add("PASS", "gateway running", url)
         except Exception as e:
-            r.add("FAIL", "gateway running", type(e).__name__, "start it: python -m redact_guard serve")
+            r.add("FAIL", "gateway running", type(e).__name__, "start it: python -m gizli_kalsin serve")
         r.add("WARN", "Remote Control", "unavailable in gateway mode", "use proxy mode if you want it")
         prox = next((os.environ.get(k) or env.get(k) for k in ("https_proxy", "HTTPS_PROXY", "http_proxy",
                                                                 "HTTP_PROXY") if os.environ.get(k) or env.get(k)), "")
@@ -332,8 +333,9 @@ def run(config_path: str | None) -> int:
         if mode == "proxy":
             try:
                 out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                                      "(Get-NetFirewallRule -Group 'redact-guard-claude' -ErrorAction "
-                                      "SilentlyContinue | Measure-Object).Count"],
+                                      "(@(Get-NetFirewallRule -Group 'gizli-kalsin-claude' -ErrorAction SilentlyContinue) + "
+                                      "@(Get-NetFirewallRule -Group 'redact-guard-claude' -ErrorAction "
+                                      "SilentlyContinue) | Measure-Object).Count"],
                                      capture_output=True, text=True, timeout=20).stdout.strip()
                 n = int(out or 0)
             except Exception:

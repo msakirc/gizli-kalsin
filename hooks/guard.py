@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Claude Code hooks for redact-guard. Run with `python -I` (ignore PYTHON* env vars).
+"""Claude Code hooks for gizli-kalsin. Run with `python -I` (ignore PYTHON* env vars).
 
   guard.py pre-tool-use    PreToolUse: deny database access, vault access, secret-store
                            reads, DB MCP tools.
   guard.py prompt-submit   UserPromptSubmit: refuse to send anything unless Claude Code's
-                           traffic provably goes through redact-guard.
+                           traffic provably goes through gizli-kalsin.
 
 Fail closed: any internal error, unreadable input or unknown mode blocks (exit 2).
 
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 ANTHROPIC_DOMAINS = ("anthropic.com", "claude.ai", "claude.com")
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1", "[::1]", "localhost.localdomain"}
 # env a project's settings must not set: they decide where traffic goes or what runs
-DANGEROUS_ENV_PREFIXES = ("ANTHROPIC_", "REDACT_GUARD_", "OTEL_", "PYTHON", "NODE_", "DYLD_",
+DANGEROUS_ENV_PREFIXES = ("ANTHROPIC_", "GIZLI_KALSIN_", "REDACT_GUARD_", "OTEL_", "PYTHON", "NODE_", "DYLD_",
                           "CLAUDE_CODE_")
 DANGEROUS_ENV = {"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE",
                  "SSL_CERT_DIR", "PATH", "BASH_ENV", "ENV", "LD_PRELOAD", "LD_LIBRARY_PATH",
@@ -44,13 +44,13 @@ def _deny_pre_tool(reason: str) -> None:
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
-        "permissionDecisionReason": f"redact-guard: {reason}. Do not retry this another way; "
+        "permissionDecisionReason": f"gizli-kalsin: {reason}. Do not retry this another way; "
                                     f"ask the user if you need this data."}}))
     sys.exit(0)
 
 
 def pre_tool_use(event: dict) -> None:
-    from redact_guard import policy as P
+    from gizli_kalsin import policy as P
     name = event.get("tool_name")
     tool_input = event.get("tool_input")
     if not isinstance(name, str) or not isinstance(tool_input, (dict, type(None))):
@@ -68,9 +68,9 @@ _CTX: dict = {}
 
 def _log_path() -> Path:
     if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
-        return Path(os.environ["LOCALAPPDATA"]) / "redact-guard" / "hook.log"
+        return Path(os.environ["LOCALAPPDATA"]) / "gizli-kalsin" / "hook.log"
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "redact-guard" / "hook.log"
+    return Path(base) / "gizli-kalsin" / "hook.log"
 
 
 def _hook_log(mode: str, decision: str, event: dict) -> None:
@@ -93,7 +93,7 @@ def _hook_log(mode: str, decision: str, event: dict) -> None:
 
 def _block(msg: str) -> None:
     _CTX["reason"] = msg
-    print(f"redact-guard: {msg} Prompt NOT sent.", file=sys.stderr)
+    print(f"gizli-kalsin: {msg} Prompt NOT sent.", file=sys.stderr)
     sys.exit(2)
 
 
@@ -189,15 +189,15 @@ def telemetry_problem() -> str | None:
 
 
 def _health(url: str, via_proxy: str | None) -> dict:
-    from redact_guard.healthproof import get_json
+    from gizli_kalsin.healthproof import get_json
     return get_json(url, via_proxy)
 
 
 def verified(url: str, via_proxy: str | None) -> tuple[bool, str]:
-    from redact_guard import healthproof
+    from gizli_kalsin import healthproof
     secret = healthproof.load()
     if not secret:
-        return False, "no hook secret found (start redact-guard once, or re-run the installer)"
+        return False, "no hook secret found (start gizli-kalsin once, or re-run the installer)"
     nonce = secrets.token_hex(16)
     sep = "&" if "?" in url else "?"
     try:
@@ -207,7 +207,7 @@ def verified(url: str, via_proxy: str | None) -> tuple[bool, str]:
     if info.get("ok") is not True:
         return False, "not healthy"
     if not healthproof.verify(secret, nonce, info.get("proof")):
-        return False, "answered without a valid proof: this is not your redact-guard"
+        return False, "answered without a valid proof: this is not your gizli-kalsin"
     return True, ""
 
 
@@ -221,7 +221,7 @@ def prompt_submit(event: dict) -> None:
     proxy = effective_proxy().rstrip("/")
     if base and not any(base.lower().startswith(f"https://{d}") or f".{d}" in base.lower()
                         for d in ANTHROPIC_DOMAINS):
-        # gateway mode: the base URL must be a verified redact-guard, reached directly
+        # gateway mode: the base URL must be a verified gizli-kalsin, reached directly
         if proxy:
             host = (urllib.parse.urlsplit(base).hostname or "").lower()
             np = {_norm_no_proxy_entry(x) for x in (_env("no_proxy") or _env("NO_PROXY")).split(",")}
@@ -230,23 +230,23 @@ def prompt_submit(event: dict) -> None:
                        f"unredacted request would go to that proxy first.")
         ok, why = verified(base + "/healthz", None)
         if not ok:
-            _block(f"ANTHROPIC_BASE_URL {base!r}: {why}. Start it with: python -m redact_guard serve")
+            _block(f"ANTHROPIC_BASE_URL {base!r}: {why}. Start it with: python -m gizli_kalsin serve")
         sys.exit(0)
-    # proxy mode: Anthropic hosts, reached only through a verified redact-guard proxy
+    # proxy mode: Anthropic hosts, reached only through a verified gizli-kalsin proxy
     if not proxy:
-        _block("neither ANTHROPIC_BASE_URL nor an HTTPS proxy points at redact-guard.")
+        _block("neither ANTHROPIC_BASE_URL nor an HTTPS proxy points at gizli-kalsin.")
     if not _is_loopback_url(proxy):
-        _block(f"the HTTPS proxy is {proxy!r}; redact-guard listens on loopback.")
+        _block(f"the HTTPS proxy is {proxy!r}; gizli-kalsin listens on loopback.")
     for k in ("no_proxy", "NO_PROXY"):
         p = no_proxy_problem(_env(k))
         if p:
             _block(f"{k}: {p}.")
     ca = _env("NODE_EXTRA_CA_CERTS")
     if not ca or not os.path.isfile(ca):
-        _block(f"NODE_EXTRA_CA_CERTS ({ca or 'unset'}) is not the redact-guard CA file.")
-    ok, why = verified("http://redact-guard.invalid/healthz", proxy)
+        _block(f"NODE_EXTRA_CA_CERTS ({ca or 'unset'}) is not the gizli-kalsin CA file.")
+    ok, why = verified("http://gizli-kalsin.invalid/healthz", proxy)
     if not ok:
-        _block(f"proxy {proxy}: {why}. Start it with: python -m redact_guard proxy")
+        _block(f"proxy {proxy}: {why}. Start it with: python -m gizli_kalsin proxy")
     sys.exit(0)
 
 
@@ -259,7 +259,7 @@ def main() -> None:
         if not isinstance(event, dict):
             raise ValueError("hook input is not an object")
     except Exception:
-        print("redact-guard: unreadable hook input; blocking to be safe", file=sys.stderr)
+        print("gizli-kalsin: unreadable hook input; blocking to be safe", file=sys.stderr)
         sys.exit(2)
     try:
         if mode == "pre-tool-use":
@@ -279,7 +279,7 @@ def main() -> None:
         tail = " Prompt NOT sent." if mode == "prompt-submit" else ""
         _CTX["reason"] = f"hook error {type(e).__name__}"
         _hook_log(mode, "BLOCKED" if mode == "prompt-submit" else "deny", event)
-        print(f"redact-guard hook error ({type(e).__name__}): blocking to be safe.{tail}", file=sys.stderr)
+        print(f"gizli-kalsin hook error ({type(e).__name__}): blocking to be safe.{tail}", file=sys.stderr)
         sys.exit(2)
 
 

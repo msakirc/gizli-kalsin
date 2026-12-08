@@ -1,4 +1,4 @@
-"""Configuration loading (YAML). Every key is optional; see config/redact-guard.yaml."""
+"""Configuration loading (YAML). Every key is optional; see config/gizli-kalsin.yaml."""
 from __future__ import annotations
 
 import os
@@ -20,8 +20,8 @@ class Settings:
     port: int = 8787
     api_key_env: str | None = None
     unknown_post: str = "block"
-    vault_dir: Path = Path("~/.local/share/redact-guard").expanduser()
-    key_file: Path = Path("~/.config/redact-guard/key").expanduser()
+    vault_dir: Path = field(default_factory=lambda: legacy_path(Path("~/.local/share/gizli-kalsin").expanduser()))
+    key_file: Path = field(default_factory=lambda: legacy_path(Path("~/.config/gizli-kalsin/key").expanduser()))
     persist: bool = True
     min_exact_len: int = 6
     audit_log: Path | None = None
@@ -31,7 +31,7 @@ class Settings:
     proxy_host: str = "127.0.0.1"
     proxy_port: int = 8788
     proxy_confdir: Path | None = None          # default: <vault_dir>/mitm
-    hook_secret_file: Path = Path("~/.config/redact-guard/hook-secret").expanduser()
+    hook_secret_file: Path = field(default_factory=lambda: legacy_path(Path("~/.config/gizli-kalsin/hook-secret").expanduser()))
     egress_enabled: bool = False
     egress_port: int = 8788
     egress_allow: list[str] = field(default_factory=list)
@@ -41,7 +41,7 @@ class Settings:
 
 
 def _auto_usernames() -> list[str]:
-    """The account running redact-guard, when it's distinctive enough to hide everywhere
+    """The account running gizli-kalsin, when it's distinctive enough to hide everywhere
     (contains a digit, '.', '_' or is 8+ characters). Service accounts are skipped; the
     isolated installers write the real user into `own_usernames` instead."""
     import getpass
@@ -49,13 +49,52 @@ def _auto_usernames() -> list[str]:
         u = getpass.getuser()
     except Exception:
         return []
-    if not u or u.lower() in ("system", "root", "redact-guard", "nobody", "administrator") or u.endswith("$"):
+    if not u or u.lower() in ("system", "root", "gizli-kalsin", "redact-guard", "nobody",
+                              "administrator") or u.endswith("$"):
         return []
     return [u] if (re.search(r"[\d._]", u) or len(u) >= 8) else []
 
 
+_NEW_NAME, _OLD_NAME = "gizli-kalsin", "redact-guard"
+
+
+def _user_state_roots(name: str) -> tuple[Path, Path]:
+    home = Path("~").expanduser()
+    return home / ".config" / name, home / ".local" / "share" / name
+
+
+def legacy_user_state() -> bool:
+    """True for a per-user install from before the rename that keeps its state in place.
+
+    The project was called redact-guard until 2026-12-08. A per-user install made before then
+    keeps its key, vault, CA and logs in ~/.config/redact-guard and ~/.local/share/redact-guard.
+    The decision is made once, from the key file alone (the old key exists, the new one doesn't),
+    so every path moves together: a folder created under the new name (a log, say) can't split
+    the vault from its key or the CA from the one Claude Code trusts."""
+    try:
+        new_key = _user_state_roots(_NEW_NAME)[0] / "key"
+        old_key = _user_state_roots(_OLD_NAME)[0] / "key"
+        return not new_key.exists() and old_key.exists()
+    except (OSError, RuntimeError):
+        return False
+
+
+def legacy_path(p: Path) -> Path:
+    """p, moved to the old name's folder when legacy_user_state() holds and p lies under
+    ~/.config/gizli-kalsin or ~/.local/share/gizli-kalsin. Other paths never change: the
+    isolated installers move their state, and the install folder is wherever you put it."""
+    if not legacy_user_state():
+        return p
+    for new_root, old_root in zip(_user_state_roots(_NEW_NAME), _user_state_roots(_OLD_NAME)):
+        try:
+            return old_root / p.relative_to(new_root)
+        except ValueError:
+            continue
+    return p
+
+
 def _p(v) -> Path:
-    return Path(os.path.expandvars(str(v))).expanduser()
+    return legacy_path(Path(os.path.expandvars(str(v))).expanduser())
 
 
 def load(path: str | None) -> Settings:

@@ -13,7 +13,7 @@ if (-not [System.IO.Path]::IsPathRooted($hooks)) { $hooks = Join-Path $Repo $hoo
 New-Item -ItemType Directory -Force -Path $hooks | Out-Null
 foreach ($h in "pre-commit", "commit-msg") {
   $dest = Join-Path $hooks $h
-  if ((Test-Path $dest) -and -not ((Get-Content $dest -Raw) -match "redact-guard")) {
+  if ((Test-Path $dest) -and -not ((Get-Content $dest -Raw) -match "gizli-kalsin")) {
     Write-Warning "skip ${h}: $dest already exists (call $Here\$h from it)"
     continue
   }

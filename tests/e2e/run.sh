@@ -3,10 +3,10 @@
 # Needs: claude on PATH (or CLAUDE_BIN), python3 with aiohttp/pyyaml/cryptography.
 # Usage: tests/e2e/run.sh            (uses a throwaway project under $HOME)
 set -euo pipefail
-ROOT="${REDACT_GUARD_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+ROOT="${GIZLI_KALSIN_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 CLAUDE_BIN="${CLAUDE_BIN:-claude}"
 export E2E_DIR="$(mktemp -d)"
-PROJECT="$HOME/redact-guard-e2e-project"
+PROJECT="$HOME/gizli-kalsin-e2e-project"
 export E2E_PROJECT="$PROJECT"
 rm -rf "$PROJECT"; mkdir -p "$PROJECT"; cp "$ROOT/tests/fixtures/values.yaml" "$PROJECT/"
 (cd "$PROJECT" && git init -q && git add -A && \
@@ -30,10 +30,10 @@ if os.environ.get("E2E_DROP_HOOKS") == "1":
 json.dump(s, open(sys.argv[2] + "/settings.json", "w"))
 PY
 python3 "$ROOT/tests/e2e/fake_model.py" > "$E2E_DIR/fake.log" 2>&1 & FAKE=$!
-(cd "$ROOT" && exec python3 -m redact_guard serve -c "$E2E_DIR/gw.yaml" 2>"$E2E_DIR/gw.log") & GW=$!
+(cd "$ROOT" && exec python3 -m gizli_kalsin serve -c "$E2E_DIR/gw.yaml" 2>"$E2E_DIR/gw.log") & GW=$!
 trap 'kill $FAKE $GW 2>/dev/null; rm -rf "$PROJECT"' EXIT
 sleep 2
-(cd "$PROJECT" && ANTHROPIC_BASE_URL=http://127.0.0.1:8799 REDACT_GUARD_URL=http://127.0.0.1:8799 \
+(cd "$PROJECT" && ANTHROPIC_BASE_URL=http://127.0.0.1:8799 GIZLI_KALSIN_URL=http://127.0.0.1:8799 \
   ANTHROPIC_API_KEY=sk-ant-e2e-dummy CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
   timeout 120 "$CLAUDE_BIN" -p "Add sslMode: require next to the postgres password in values.yaml (db is at 10.20.30.40)" \
     --settings "$E2E_DIR/settings.json" --permission-mode acceptEdits --allowedTools Read Edit Bash \

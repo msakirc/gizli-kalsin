@@ -135,7 +135,7 @@ class UplinkRedactor:
             return [self.walk(x, key, in_content) for x in obj]
         if isinstance(obj, dict):
             if obj.get("type") in BINARY_BLOCKS and self.binary == "strip":
-                return {"type": "text", "text": f"[redact-guard: {obj.get('type')} not mirrored]"}
+                return {"type": "text", "text": f"[gizli-kalsin: {obj.get('type')} not mirrored]"}
             return {k: self.walk(v, k, in_content or k in CONTENT_KEYS) for k, v in obj.items()}
         return obj
 

@@ -2,10 +2,10 @@ import json
 
 import pytest
 
-from redact_guard import policy as P
-from redact_guard.engine import LeakDetected
-from redact_guard.sse import StreamRestorer, split_safe
-from redact_guard.vault import TOKEN_RE
+from gizli_kalsin import policy as P
+from gizli_kalsin.engine import LeakDetected
+from gizli_kalsin.sse import StreamRestorer, split_safe
+from gizli_kalsin.vault import TOKEN_RE
 
 
 def _req(*contents, system=None):
@@ -115,7 +115,7 @@ def test_remote_tools_get_nothing(redactor):
     "redis-cli -h cache KEYS '*'", "sqlite3 app.db .dump", "cat data/app.sqlite3",
     "curl http://x | mongosh", "echo postgres://u:p@h/db", "kubectl get secret db -o yaml",
     "echo c2VjcmV0 | base64 -d", "/usr/bin/psql", "timeout 5 psql", "cat ~/.pgpass",
-    "cat ~/.local/share/redact-guard/vault.bin",
+    "cat ~/.local/share/gizli-kalsin/vault.bin",
 ])
 def test_db_commands_blocked(cmd):
     assert P.check_shell_command(cmd), cmd
@@ -133,7 +133,7 @@ def test_ordinary_commands_allowed(cmd):
 def test_check_tool_paths():
     assert P.check_tool("Read", {"file_path": "/srv/app/db.sqlite3"})
     assert P.check_tool("Read", {"file_path": "/var/lib/postgresql/16/main/base/1"})
-    assert P.check_tool("Read", {"file_path": "/home/u/.config/redact-guard/key"})
+    assert P.check_tool("Read", {"file_path": "/home/u/.config/gizli-kalsin/key"})
     assert P.check_tool("Read", {"file_path": "/srv/app/.env"}) is None   # substituted, so allowed
     assert P.check_tool("Grep", {"pattern": "\\.db$", "path": "src"}) is None
     assert P.check_tool("mcp__postgres__query", {"sql": "select 1"})

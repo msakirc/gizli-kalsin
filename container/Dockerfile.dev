@@ -5,8 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && npm install -g @anthropic-ai/claude-code \
  && useradd -m -u 10002 dev
 # Hooks need the policy and health-proof modules only (no vault, no key).
-COPY redact_guard/policy.py redact_guard/vault.py redact_guard/healthproof.py redact_guard/__init__.py /opt/redact-guard/redact_guard/
-COPY hooks /opt/redact-guard/hooks
+COPY gizli_kalsin/policy.py gizli_kalsin/vault.py gizli_kalsin/healthproof.py gizli_kalsin/__init__.py /opt/gizli-kalsin/gizli_kalsin/
+COPY hooks /opt/gizli-kalsin/hooks
 COPY container/claude-settings.json /etc/claude-code/managed-settings.json
 COPY settings/CLAUDE.md.snippet /etc/claude-code/CLAUDE.md
 USER dev

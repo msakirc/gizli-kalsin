@@ -1,0 +1,29 @@
+# gizli-kalsin as a separate system user: the vault key and vault live in /var/lib/gizli-kalsin
+# (0700, owned by gizli-kalsin), so nothing Claude Code runs as you can read them.
+[Unit]
+Description=gizli-kalsin (redacting proxy for Claude Code)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=gizli-kalsin
+Group=gizli-kalsin
+WorkingDirectory=/opt/gizli-kalsin
+ExecStart=/opt/gizli-kalsin/.venv/bin/python -E -m gizli_kalsin proxy -c /etc/gizli-kalsin/gizli-kalsin.yaml
+Restart=always
+RestartSec=2
+StateDirectory=gizli-kalsin
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/gizli-kalsin
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

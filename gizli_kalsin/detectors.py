@@ -1,6 +1,6 @@
 """Detectors. Each returns spans ``(start, end, cls)`` over the given text.
 
-Detectors run in a fixed order inside :class:`redact_guard.engine.Redactor`;
+Detectors run in a fixed order inside :class:`gizli_kalsin.engine.Redactor`;
 earlier ones win (a span that overlaps an already-substituted token is
 skipped). Spans cover *only the value* (never surrounding quotes or
 delimiters), which is what makes ``restore(tokenize(x)) == x`` hold.
