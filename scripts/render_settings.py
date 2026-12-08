@@ -23,9 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 DEFAULT_CA = Path("~/.local/share/gizli-kalsin/mitm/mitmproxy-ca-cert.pem").expanduser()
-_OLD_CA = Path("~/.local/share/redact-guard/mitm/mitmproxy-ca-cert.pem").expanduser()
-if not DEFAULT_CA.exists() and _OLD_CA.exists():     # per-user install from before the rename
-    DEFAULT_CA = _OLD_CA
+# A per-user install from before the rename (redact-guard) keeps its state in place. Same rule
+# as gizli_kalsin.config.legacy_user_state: decided by the key file, so the CA matches the vault.
+if (not Path("~/.config/gizli-kalsin/key").expanduser().exists()
+        and Path("~/.config/redact-guard/key").expanduser().exists()):
+    DEFAULT_CA = Path("~/.local/share/redact-guard/mitm/mitmproxy-ca-cert.pem").expanduser()
 
 
 ANTHROPIC_HOSTS = ("anthropic.com", "claude.ai", "claude.com")
@@ -169,14 +171,49 @@ def render(url: str, platform: str | None = None, python_cmd: str | None = None,
 
 
 _LEGACY_RE = re.compile(r"(?i)redact[-_]guard")
+# the guard hook of any gizli-kalsin or redact-guard install: <python> [-I] <root>/hooks/guard.py <mode>
+_GUARD_HOOK_RE = re.compile(r"""(?i)("[^"]*hooks[/\\]guard\.py"|'[^']*hooks[/\\]guard\.py'|\S*hooks[/\\]guard\.py)""")
 
 
-def drop_legacy_hooks(settings: dict) -> int:
-    """Remove hooks that run the project under its old name (redact-guard).
+def _hook_commands(settings: dict) -> set[str]:
+    out = set()
+    for groups in (settings.get("hooks") or {}).values():
+        for g in groups if isinstance(groups, list) else []:
+            for h in (g.get("hooks") or []) if isinstance(g, dict) else []:
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    out.add(h["command"])
+    return out
+
+
+def is_legacy_hook(command: str, current: set[str]) -> bool:
+    """A guard hook left by an earlier install that this render replaces.
+
+    Not one of the commands rendered now (an upgrade in place keeps the same folder, even one
+    named redact-guard), and its install is the old code (a redact_guard package next to it),
+    gone (no hooks/guard.py any more), or named redact-guard. Hooks of another gizli-kalsin
+    install that still exists are kept: they still run its checks."""
+    if command in current:
+        return False
+    m = _GUARD_HOOK_RE.search(command)
+    if not m:
+        return False
+    root = Path(m.group(1).strip("\"'")).parent.parent
+    try:
+        if (root / "redact_guard" / "__init__.py").exists() or not (root / "hooks" / "guard.py").exists():
+            return True
+    except OSError:
+        return True
+    return bool(_LEGACY_RE.search(command))
+
+
+def drop_legacy_hooks(settings: dict, current: dict) -> int:
+    """Remove the guard hooks of an earlier install (see is_legacy_hook).
 
     Settings are merged, so an upgrade would otherwise keep the old hook commands next to the
     new ones. The old hook looks for the old hook secret, which the installer has moved, so it
-    would block every prompt. Returns how many were removed."""
+    would block every prompt. `current` is this render; its hooks are never removed. Returns
+    how many were removed."""
+    keep = _hook_commands(current)
     removed = 0
     for event, groups in list((settings.get("hooks") or {}).items()):
         if not isinstance(groups, list):
@@ -185,7 +222,8 @@ def drop_legacy_hooks(settings: dict) -> int:
         for g in groups:
             hooks = g.get("hooks") if isinstance(g, dict) else None
             if isinstance(hooks, list):
-                kept = [h for h in hooks if not _LEGACY_RE.search(str(h.get("command", "")))]
+                kept = [h for h in hooks if not (isinstance(h, dict) and isinstance(h.get("command"), str)
+                                                 and is_legacy_hook(h["command"], keep))]
                 removed += len(hooks) - len(kept)
                 if not kept:
                     continue
@@ -225,11 +263,22 @@ def main() -> None:
     ap.add_argument("--no-system-bypass", action="store_true",
                     help="proxy mode: don't copy the Windows proxy bypass list into NO_PROXY (by default, "
                          "programs Claude runs reach your internal hosts directly, as before)")
+    ap.add_argument("--check-legacy", metavar="SETTINGS_JSON",
+                    help="print how many hooks of an earlier install this settings file still runs, and exit")
     ap.add_argument("--no-proxy-extra", default="",
                     help="comma-separated hosts Claude Code should reach directly (e.g. an internal "
                          "MCP server your existing proxy bypasses). Anthropic hosts are refused.")
     a = ap.parse_args()
     s = render(a.url, a.platform, a.python, a.guard_root)
+    if a.check_legacy:
+        f = Path(a.check_legacy).expanduser()
+        try:
+            other = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
+        except (OSError, ValueError):
+            other = {}
+        keep = _hook_commands(s)
+        print(sum(is_legacy_hook(c, keep) for c in _hook_commands(other)))
+        return
     if a.mode == "gateway":
         # C-3: an inherited HTTPS_PROXY must not carry the unredacted request to the
         # corporate proxy before it reaches the local gateway.
@@ -270,9 +319,9 @@ def main() -> None:
     merged = deep_merge(current, s)
     for k in ("REDACT_GUARD_URL", "REDACT_GUARD_MODE"):      # the old name's keys
         (merged.get("env") or {}).pop(k, None)
-    n = drop_legacy_hooks(merged)
+    n = drop_legacy_hooks(merged, s)
     if n:
-        print(f"removed {n} hook(s) left from redact-guard (the old name)")
+        print(f"removed {n} hook(s) of an earlier install (redact-guard or another folder)")
     target.write_text(json.dumps(merged, indent=2) + "\n")
     print(f"wrote {target}")
     # tell Claude what the placeholders are (user-level memory, applies to every project)

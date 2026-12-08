@@ -38,12 +38,18 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 $Group = "gizli-kalsin"
 $ClaudeGroup = "gizli-kalsin-claude"
-# rules and task from before the rename (redact-guard): replaced by the ones above
-function Remove-LegacyRules {
-  foreach ($g in "redact-guard", "redact-guard-claude") {
-    Get-NetFirewallRule -Group $g -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+# Rules and task from before the rename (redact-guard). Each is removed only where its new
+# counterpart is created: the database rules on every run, the claude.exe rules and the logon
+# refresh task only with -BlockClaudeDirect (or -Remove).
+$LegacyGroup = "redact-guard"
+$LegacyClaudeGroup = "redact-guard-claude"
+$LegacyRefreshTask = "redact-guard-firewall-refresh"
+function Remove-LegacyRules([switch]$Claude) {
+  Get-NetFirewallRule -Group $LegacyGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  if ($Claude) {
+    Get-NetFirewallRule -Group $LegacyClaudeGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Unregister-ScheduledTask -TaskName $LegacyRefreshTask -Confirm:$false -ErrorAction SilentlyContinue
   }
-  Unregister-ScheduledTask -TaskName "redact-guard-firewall-refresh" -Confirm:$false -ErrorAction SilentlyContinue
 }
 
 function Set-ClaudeDirectBlock {
@@ -81,7 +87,7 @@ function Set-ClaudeDirectBlock {
 if ($OnlyClaude) { Set-ClaudeDirectBlock; return }      # used by the logon refresh task
 
 if ($Remove) {
-  Remove-LegacyRules
+  Remove-LegacyRules -Claude
   Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Get-NetFirewallRule -Group $ClaudeGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Unregister-ScheduledTask -TaskName "gizli-kalsin-firewall-refresh" -Confirm:$false -ErrorAction SilentlyContinue
@@ -98,6 +104,18 @@ $tcp = @(1433, 1434, 1521, 1522, 2483, 2484, 3306, 33060, 5432, 5433, 6432,
          8123, 9440, 26257, 5984, 6984, 7474, 7687, 11211, 2379, 2380, 8086,
          8529, 28015, 50000, 3050) + $ExtraTcpPorts
 $tcpStr = $tcp | ForEach-Object { "$_" }
+
+# An earlier -Strict run set the default outbound action to Block and added allow rules to the
+# group. A run without -Strict would delete those allow rules and leave the default at Block:
+# no outbound network at all. Refuse instead.
+if (-not $Strict) {
+  $allow = @(Get-NetFirewallRule -Group $Group, $LegacyGroup -ErrorAction SilentlyContinue |
+             Where-Object { "$($_.Action)" -eq "Allow" })
+  if ($allow.Count -gt 0) {
+    throw ("An earlier run used -Strict. Run this again with -Strict (and the same -ProxyPorts), " +
+           "or with -Remove -Strict to undo strict mode first.")
+  }
+}
 
 Remove-LegacyRules
 Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
@@ -127,6 +145,12 @@ if ($Strict) {
 
 if ($BlockClaudeDirect) {
   Set-ClaudeDirectBlock
+  # the old claude.exe rules go only once the new ones exist; an old logon refresh task is
+  # replaced by the new one even without -RegisterRefreshTask
+  if (@(Get-NetFirewallRule -Group $ClaudeGroup -ErrorAction SilentlyContinue).Count -gt 0) {
+    if (Get-ScheduledTask -TaskName $LegacyRefreshTask -ErrorAction SilentlyContinue) { $RegisterRefreshTask = $true }
+    Remove-LegacyRules -Claude
+  }
   if ($RegisterRefreshTask) {
     $action = New-ScheduledTaskAction -Execute "powershell.exe" `
       -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -OnlyClaude -UserProfile `"$UserProfile`""

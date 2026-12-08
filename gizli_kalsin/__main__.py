@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 
 from aiohttp import web
 
@@ -82,8 +83,7 @@ def cmd_serve(args) -> int:
     from .egress import EgressProxy
     from .server import Gateway
     if args.log_file or sys.stderr is None:   # no console: Scheduled Task, pythonw
-        _log_to_file(args.log_file or os.path.join(os.path.expanduser("~"), ".local", "share",
-                                                   "gizli-kalsin", "gateway.log"))
+        _log_to_file(args.log_file or str(C.legacy_path(Path("~/.local/share/gizli-kalsin/gateway.log").expanduser())))
     s = C.load(args.config)
     if args.host:
         s.host = args.host
@@ -151,8 +151,7 @@ def _ensure_ca(confdir) -> str:
 def cmd_proxy(args) -> int:
     """Proxy mode: HTTPS proxy that redacts Anthropic traffic (keeps Remote Control usable)."""
     if args.log_file or sys.stderr is None:   # no console: Scheduled Task, pythonw
-        _log_to_file(args.log_file or os.path.join(os.path.expanduser("~"), ".local", "share",
-                                                   "gizli-kalsin", "proxy.log"))
+        _log_to_file(args.log_file or str(C.legacy_path(Path("~/.local/share/gizli-kalsin/proxy.log").expanduser())))
     s = C.load(args.config)
     if args.port:
         s.proxy_port = args.port

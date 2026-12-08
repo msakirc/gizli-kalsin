@@ -140,9 +140,11 @@ def test_no_old_name_left_outside_the_compatibility_spots():
                "gizli_kalsin/__main__.py", "gizli_kalsin/__init__.py", "hooks/guard.py",
                "scripts/render_settings.py", "scripts/windows/install.ps1",
                "scripts/windows/firewall-block-db.ps1", "scripts/linux/install-system.sh",
-               "container/docker-compose.yml"}
+               "container/docker-compose.yml", "settings/settings.template.json"}
     found = set()
-    for base in ("gizli_kalsin", "hooks", "scripts", "settings", "config", "container"):
+    # config/ is left out: it holds your own settings, and the installer runs these tests again
+    # on every upgrade, so an old path you set there must not stop the install.
+    for base in ("gizli_kalsin", "hooks", "scripts", "settings", "container"):
         for p in (ROOT / base).rglob("*"):
             if p.is_file() and p.suffix in {".py", ".ps1", ".sh", ".json", ".yaml", ".yml", ".snippet", ".service", ""}:
                 try:
@@ -152,3 +154,105 @@ def test_no_old_name_left_outside_the_compatibility_spots():
                 if "redact-guard" in text.lower() or "redact_guard" in text.lower():
                     found.add(p.relative_to(ROOT).as_posix())
     assert found <= allowed, found - allowed
+
+
+def _guard_install(root: Path, package: str) -> str:
+    """A minimal install folder (hooks/guard.py plus its package) and its prompt hook command."""
+    (root / "hooks").mkdir(parents=True)
+    (root / "hooks" / "guard.py").write_text("")
+    (root / package).mkdir()
+    (root / package / "__init__.py").write_text("")
+    return f'"{root}/.venv/bin/python" -I "{root}/hooks/guard.py" prompt-submit'
+
+
+def _settings_with(*commands: str) -> dict:
+    return {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": c} for c in commands]}]}}
+
+
+def test_upgrade_in_place_keeps_the_new_hooks(tmp_path):
+    """Upgraded inside a folder still named redact-guard: the hooks rendered now carry the old
+    name in their path, and must not be removed as old ones (that left no hooks at all)."""
+    mod = _render_module()
+    cmd = _guard_install(tmp_path / "tools" / "redact-guard", "gizli_kalsin")
+    merged = _settings_with(cmd)
+    assert mod.drop_legacy_hooks(merged, _settings_with(cmd)) == 0
+    assert merged["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"] == cmd
+
+
+def test_old_install_in_a_folder_without_the_old_name_is_removed(tmp_path):
+    mod = _render_module()
+    new = _guard_install(tmp_path / "new", "gizli_kalsin")
+    old = _guard_install(tmp_path / "rg", "redact_guard")          # e.g. E:\tools\rg
+    gone = f'py -3 -I "{tmp_path}/deleted/hooks/guard.py" pre-tool-use'
+    merged = _settings_with(old, gone, new, "my-own-hook.sh")
+    assert mod.drop_legacy_hooks(merged, _settings_with(new)) == 2
+    assert [h["command"] for h in merged["hooks"]["UserPromptSubmit"][0]["hooks"]] == [new, "my-own-hook.sh"]
+
+
+def test_another_live_install_keeps_its_hooks(tmp_path):
+    """Hooks of a second gizli-kalsin install that still exists (e.g. /opt) keep running."""
+    mod = _render_module()
+    here = _guard_install(tmp_path / "clone", "gizli_kalsin")
+    other = _guard_install(tmp_path / "opt", "gizli_kalsin")
+    merged = _settings_with(other, here)
+    assert mod.drop_legacy_hooks(merged, _settings_with(here)) == 0
+
+
+def test_check_legacy_counts_old_hooks(tmp_path, monkeypatch, capsys):
+    import json
+    mod = _render_module()
+    old = _guard_install(tmp_path / "rg", "redact_guard")
+    f = tmp_path / "managed-settings.json"
+    f.write_text(json.dumps(_settings_with(old)))
+    monkeypatch.setattr(sys, "argv", ["render_settings.py", "--platform", "posix", "--check-legacy", str(f)])
+    mod.main()
+    assert capsys.readouterr().out.strip() == "1"
+
+
+def test_per_user_state_moves_together(tmp_path, monkeypatch):
+    """Decided once, from the key: a folder created under the new name (a default log, an audit
+    log) must not split the vault and CA from the old key."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / ".config" / "redact-guard").mkdir(parents=True)
+    (tmp_path / ".config" / "redact-guard" / "key").write_bytes(KEY)
+    (tmp_path / ".local" / "share" / "gizli-kalsin").mkdir(parents=True)   # created by a log
+    s = C.Settings()
+    assert s.vault_dir == tmp_path / ".local" / "share" / "redact-guard"
+    assert s.key_file == tmp_path / ".config" / "redact-guard" / "key"
+    assert s.hook_secret_file == tmp_path / ".config" / "redact-guard" / "hook-secret"
+    assert C.legacy_path(tmp_path / ".local" / "share" / "gizli-kalsin" / "audit.jsonl") == \
+        tmp_path / ".local" / "share" / "redact-guard" / "audit.jsonl"
+    # paths outside the per-user state folders never change
+    assert C.legacy_path(Path("/opt/gizli-kalsin/config/names.txt")) == Path("/opt/gizli-kalsin/config/names.txt")
+
+
+def test_old_and_new_health_proofs_match():
+    """An old hook next to a new service (or the reverse) during an upgrade: same proof."""
+    from gizli_kalsin import healthproof as H
+    import hashlib
+    import hmac
+    old = hmac.new(b"s", b"redact-guard-health:" + b"n", hashlib.sha256).hexdigest()   # 2026-12-03a
+    assert H.proof(b"s", "n") == old
+
+
+def test_hook_secret_follows_the_per_user_state(tmp_path, monkeypatch):
+    from gizli_kalsin import healthproof as H
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for n in ("redact-guard", "gizli-kalsin"):
+        (tmp_path / ".config" / n).mkdir(parents=True)
+    (tmp_path / ".config" / "redact-guard" / "key").write_bytes(KEY)
+    users = [p for p in H.candidate_paths() if str(p).startswith(str(tmp_path))]
+    assert "redact-guard" in str(users[0])
+
+
+def test_db_scripts_recorded_before_the_rename_still_count(tmp_path, monkeypatch):
+    from gizli_kalsin import policy as P
+    monkeypatch.setattr(P, "STATE_DIR", tmp_path / "gizli-kalsin")
+    monkeypatch.setattr(P, "_OLD_STATE_DIR", tmp_path / "redact-guard")
+    (tmp_path / "redact-guard").mkdir()
+    (tmp_path / "redact-guard" / "db-scripts.txt").write_text("query.py\n")
+    assert "query.py" in P._known_db_scripts()
+    P.remember_db_script("/x/report.py")
+    assert {"query.py", "report.py"} <= P._known_db_scripts()

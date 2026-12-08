@@ -10,7 +10,7 @@ gizli-kalsin is a security tool, so a way around it is a serious bug. Thank you 
 
 Please include:
 
-- the gizli-kalsin version (`doctor` prints it; it's dated, like `2026-12-08a`)
+- the gizli-kalsin version: the installer prints it on its first line, and `python -c "import gizli_kalsin; print(gizli_kalsin.__version__)"` with the install's Python shows it (it's dated, like `2026-12-08a`)
 - your OS, the mode (proxy or gateway), the install type (isolated or per-user) and the Claude Code version
 - the steps, what you expected and what happened
 

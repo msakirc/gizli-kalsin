@@ -191,12 +191,15 @@ _PG_WIN_DATA_RE = re.compile(r"(?i)/postgresql/\d+(?:\.\d+)?/data(?:/|$)")
 # Both names: a per-user install from before the rename keeps its state under redact-guard.
 GUARD_PATH_PARTS = tuple(p.replace("gizli-kalsin", n) for n in ("gizli-kalsin", "redact-guard") for p in (
     "gizli-kalsin/vault", "gizli-kalsin/key", ".config/gizli-kalsin", ".local/share/gizli-kalsin",
-    "programdata/gizli-kalsin/state", "var/lib/gizli-kalsin", "gizli-kalsin/state"))
+    "programdata/gizli-kalsin/state", "var/lib/gizli-kalsin", "gizli-kalsin/state")) + (
+    # the copy an upgrade leaves behind when the new folder already existed
+    "programdata/redact-guard.migrated/state", "var/lib/redact-guard.migrated")
 # Concrete guard paths that a glob in a command might expand to (~/.conf*/gizli-k*/key).
 _GUARD_GLOB_TARGETS = tuple(p.replace("gizli-kalsin", n) for n in ("gizli-kalsin", "redact-guard") for p in (
     "~/.config/gizli-kalsin/key", "~/.local/share/gizli-kalsin/vault.bin",
     "~/.local/share/gizli-kalsin/mitm/mitmproxy-ca.pem",
-    "c:/programdata/gizli-kalsin/state/key", "/var/lib/gizli-kalsin/key"))
+    "c:/programdata/gizli-kalsin/state/key", "/var/lib/gizli-kalsin/key")) + (
+    "c:/programdata/redact-guard.migrated/state/key", "/var/lib/redact-guard.migrated/key")
 # Windows 8.3 short names of either install folder (GIZLI-~1, REDACT~1)
 _SHORT_NAME_RE = re.compile(r"(?i)\bredact~\d|\bredac~\d|\bgizli-?~\d")
 
@@ -577,6 +580,8 @@ _SCRIPT_EXT_RE = re.compile(r"(?i)\.(?:py|pyw|js|mjs|cjs|ts|ps1|psm1|sh|bash|rb|
                             r"cs|fsx|csx|r|lua|bat|cmd|sql)$")
 _PATHISH_RE = re.compile(r"[\w~.$%:\\/\-]*[./\\][\w~.$%:\\/\-]*|[\w\-]{3,}")
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA") or "~/.cache").expanduser() / "gizli-kalsin"
+# the list recorded before the rename (redact-guard) still counts
+_OLD_STATE_DIR = STATE_DIR.with_name("redact-guard")
 
 
 def db_magic(path: Path) -> str | None:
@@ -621,10 +626,13 @@ def remember_db_script(path: str) -> None:
 
 
 def _known_db_scripts() -> set[str]:
-    try:
-        return {x.strip() for x in _db_scripts_file().read_text(encoding="utf-8").splitlines() if x.strip()}
-    except OSError:
-        return set()
+    out: set[str] = set()
+    for f in (_db_scripts_file(), _OLD_STATE_DIR / "db-scripts.txt"):
+        try:
+            out |= {x.strip() for x in f.read_text(encoding="utf-8").splitlines() if x.strip()}
+        except OSError:
+            pass
+    return out
 
 
 def check_local_files(name: str, tool_input: dict) -> str | None:

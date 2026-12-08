@@ -225,7 +225,7 @@ def run(config_path: str | None) -> int:
         except StopIteration:
             pass
         except Exception as e:
-            r.add("FAIL", "hook runs as you", type(e).__name__, "see README: Windows 'Access denied'")
+            r.add("FAIL", "hook runs as you", type(e).__name__, "see docs/INSTALL.md: Windows 'Access denied'")
     else:
         r.add("FAIL", "hooks", "missing", "re-run render_settings.py --apply")
     # this project's .claude/settings*.json (run doctor from the project folder)

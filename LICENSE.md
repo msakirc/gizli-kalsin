@@ -7,7 +7,7 @@ other projects keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY
 settings the installers write, in order to run the software on your own machines, is use of the
 software, not a change to it.
 
-**Other uses.** Any use the license below doesn't allow, including use by or for a company, needs
+**Other uses.** Any use the license below doesn't allow, including commercial use by or for a company, needs
 the licensor's written permission. To ask, contact the licensor through https://github.com/msakirc.
 
 *A plain summary, not part of the license:* individuals may use gizli-kalsin for personal,

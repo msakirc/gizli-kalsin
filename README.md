@@ -112,7 +112,7 @@ If you only use Claude Code on a personal machine and don't need edits to land o
 ## Testing and review
 
 - **Tests:** the Windows installer runs the unit and integration suite before it installs anything. End-to-end runs drive the real Claude Code CLI against a scripted model: proxy mode and proxy behind a TLS-inspecting corporate proxy pass with Claude Code 2.1.339. Gateway mode last passed with 2.1.330.
-- **Attack review:** before release, a **separate AI agent** (a Claude subagent, not an independent human reviewer) was given the code, the checklist in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) and a scripted prompt-injection model, and told to break it. It found 22 issues; all were fixed and its attack scripts re-run. Later findings, such as re-encoded leaks, are tracked in the same file: [docs/REVIEW-FINDINGS.md](docs/REVIEW-FINDINGS.md).
+- **Attack review:** before release, a **separate AI agent** (a Claude subagent, not an independent human reviewer) was given the code, the checklist in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) and a scripted prompt-injection model, and told to break it. It found 22 issues. 15 are fixed; the other 7 are fixed in part or mitigated, and what remains is written down as a limit. Its attack scripts were re-run against the fixed code. Later findings, such as re-encoded leaks, are tracked in the same file: [docs/REVIEW-FINDINGS.md](docs/REVIEW-FINDINGS.md).
 - **Field use:** it runs on the author's locked-down Windows 11 VM, behind a TLS-inspecting proxy with endpoint protection, driven from a phone through Remote Control. Each problem that only showed up there has a regression test.
 
 ## Known limits (read this)
@@ -131,11 +131,13 @@ If you only use Claude Code on a personal machine and don't need edits to land o
 
 ## Upgrading from redact-guard
 
-The project was called redact-guard until 2026-12-08. Upgrading keeps every token, the vault and the trusted CA:
+The project was called redact-guard until 2026-12-08. Upgrading keeps every token, the vault and the trusted CA, as long as the install type stays the same. This upgrade path is new and has not run on Windows yet (see "Tested on Windows" in [docs/INSTALL.md](docs/INSTALL.md#windows-11-including-a-windows-vm)).
 
-- **Windows:** put the new version in its own folder (for example `C:\gizli-kalsin`) and run `install.ps1 -ApplySettings` there, elevated. It removes the old `redact-guard` task and moves `C:\ProgramData\redact-guard` to `C:\ProgramData\gizli-kalsin`. If your old `config\redact-guard.yaml` had your own settings, it copies them over. It also replaces the old hooks in your Claude Code settings. Then re-run `firewall-block-db.ps1` once and delete the old folder.
-- **Linux:** run `install-system.sh` again. It stops the old service, moves `/var/lib/redact-guard`, and prints the command that removes the old files and user.
-- **Per-user installs** keep using `~/.local/share/redact-guard` and `~/.config/redact-guard` where they are. `REDACT_GUARD_*` environment variables still work, and container mode keeps its old volumes.
+- **Windows:** put the new version in its own folder (for example `C:\gizli-kalsin`) and run `install.ps1 -ApplySettings` there, elevated, with the options you used before (`-PerUser` if you had it). It refuses to switch between isolated and per-user on its own, and keeps the old mode unless you pass `-Mode`. It stops the old `redact-guard` task, moves `C:\ProgramData\redact-guard` to `C:\ProgramData\gizli-kalsin`, and removes the old task only once that worked (if the move fails, the old task starts again). Settings from your old `config\redact-guard.yaml`, and files next to it such as a names list, are copied over. The old hooks in your Claude Code settings are replaced.
+- **Then, on Windows:** if you used `firewall-block-db.ps1`, run it again with the same options as before (`-Strict`, `-ProxyPorts`, `-BlockClaudeDirect`, `-RegisterRefreshTask`): it replaces the old rules and refresh task. If you installed managed settings (A5), render and copy them again. Only then delete the old folder. If you upgraded inside the old folder (for example with `git pull` in `C:\redact-guard`), keep it: it is the install now.
+- **Linux:** run `install-system.sh` from the new clone. It builds the new install first, carries over settings you made in `/etc/redact-guard/redact-guard.yaml`, then stops the old service and moves `/var/lib/redact-guard`. It warns if your managed settings still run the old hooks, and prints the command that removes the old files and user. Git hooks installed from the old clone point into it: install them again.
+- **Per-user installs** keep using `~/.local/share/redact-guard` and `~/.config/redact-guard` where they are. If you start gizli-kalsin yourself (a systemd user unit, a launchd job, your own task), change its command to `python -m gizli_kalsin … -c config/gizli-kalsin.yaml`. `REDACT_GUARD_*` environment variables still work.
+- **Container mode** keeps its old volumes. Stop the old containers first, keeping the volumes: `docker compose -p redact-guard -f container/docker-compose.yml down` (without `-v`), then start the new ones.
 
 ## Security
 

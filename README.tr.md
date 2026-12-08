@@ -154,18 +154,19 @@ python -m pytest -q          # tüm testler
 bash tests/e2e/run_proxy.sh  # gerçek Claude Code ile uçtan uca test
 ```
 
-Yayından önce **ayrı bir yapay zekâ ajanı** (bir Claude alt ajanı) saldırgan rolünde bekçiyi aşmaya çalıştı. Bu, bağımsız bir insan denetimi değildir. 22 bulgu çıktı, hepsi düzeltildi; ayrıntılar [docs/REVIEW-FINDINGS.md](docs/REVIEW-FINDINGS.md) dosyasında.
+Yayından önce **ayrı bir yapay zekâ ajanı** (bir Claude alt ajanı) saldırgan rolünde bekçiyi aşmaya çalıştı. Bu, bağımsız bir insan denetimi değildir. 22 bulgu çıktı: 15'i düzeltildi, kalan 7'si kısmen düzeltildi ya da etkisi azaltıldı; geriye kalan sınırlar yazılı. Ayrıntılar [docs/REVIEW-FINDINGS.md](docs/REVIEW-FINDINGS.md) dosyasında.
 
 ---
 
 ## redact-guard'dan yükseltme
 
-Eski sürümden geçerken takma adlar, kasa ve sertifika aynı kalır.
+Eski sürümden geçerken takma adlar, kasa ve sertifika aynı kalır; yeter ki kurulum türü aynı kalsın. Bu yükseltme yolu yeni ve henüz Windows'ta denenmedi.
 
 1. Yeni sürümü ayrı bir klasöre koy, örneğin `D:\gizli-kalsin`.
-2. **Yönetici PowerShell**'de `install.ps1 -ApplySettings` komutunu çalıştır. Kurulum eski görevi kaldırır, `C:\ProgramData\redact-guard` klasörünü `C:\ProgramData\gizli-kalsin` olarak taşır ve eski ayarlarını yeni klasöre alır.
-3. Güvenlik duvarı komutunu bir kez daha çalıştır.
-4. Her şey çalışınca eski klasörü silebilirsin.
+2. **Yönetici PowerShell**'de `install.ps1 -ApplySettings` komutunu, eskiden kullandığın seçeneklerle çalıştır (eskiden `-PerUser` kullandıysan yine ekle). Kurulum, yalıtılmış kurulumla kullanıcı kurulumu arasında kendiliğinden geçiş yapmaz ve eski modu korur. Eski görevi durdurur, `C:\ProgramData\redact-guard` klasörünü `C:\ProgramData\gizli-kalsin` olarak taşır, eski görevi ancak taşıma başarılı olunca kaldırır ve eski ayarlarını (yanındaki isim listesi gibi dosyalarla birlikte) yeni klasöre alır.
+3. Güvenlik duvarı komutunu kullandıysan, **eskisiyle aynı seçeneklerle** (`-Strict`, `-ProxyPorts`, `-BlockClaudeDirect`) bir kez daha çalıştır.
+4. Yönetilen ayarlar (managed settings) kurduysan onları yeniden oluşturup kopyala.
+5. Her şey çalışınca eski klasörü silebilirsin. Eski klasörün içinde yükselttiysen (örneğin `git pull` ile) silme: kurulum artık o.
 
 ---
 

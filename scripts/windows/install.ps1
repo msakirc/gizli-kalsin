@@ -54,6 +54,35 @@ if (-not $PerUser -and -not $isAdmin) {
   throw "The isolated install needs an elevated PowerShell (Run as administrator). Use -PerUser for the weaker per-user install."
 }
 
+# An install from before the rename (redact-guard, until 2026-12-08)? Keep its install type and
+# mode, so the vault, the key and every token stay the same. It is stopped further down, after
+# the tests pass, and removed once its state has moved.
+$OldRoot = $null
+$oldTask = Get-ScheduledTask -TaskName "redact-guard" -ErrorAction SilentlyContinue
+if ($oldTask) {
+  $OldRoot = "$($oldTask.Actions[0].WorkingDirectory)"
+  $oldUser = "$($oldTask.Principal.UserId)"
+  $oldWasSystem = $oldUser -match '^(SYSTEM|NT AUTHORITY\\SYSTEM|S-1-5-18)$'
+  if ($oldWasSystem -and $PerUser) {
+    throw ("The old redact-guard ran isolated (as SYSTEM). Run this without -PerUser to keep your vault and tokens. " +
+           "To start over per-user on purpose, first run: Unregister-ScheduledTask redact-guard")
+  }
+  if (-not $oldWasSystem -and -not $PerUser) {
+    throw ("The old redact-guard ran per-user (as $oldUser). Run this with -PerUser to keep your vault and tokens. " +
+           "To switch to the isolated install on purpose (new key: every token changes), first run: Unregister-ScheduledTask redact-guard")
+  }
+  $oldArgs = "$($oldTask.Actions[0].Arguments)"
+  $oldMode = if ($oldArgs -match '\bserve\b') { "gateway" } elseif ($oldArgs -match '\bproxy\b') { "proxy" } else { $null }
+  if ($oldMode -and $oldMode -ne $Mode) {
+    if ($PSBoundParameters.ContainsKey("Mode")) {
+      Write-Warning "The old redact-guard ran in $oldMode mode; switching to $Mode as you asked."
+    } else {
+      $Mode = $oldMode
+      Write-Host "keeping the old install's mode: $Mode"
+    }
+  }
+}
+
 # 1. venv + deps + tests
 if (-not (Test-Path "$Root\.venv\Scripts\python.exe")) {
   if ($Python -eq "py") { & py -3 -m venv "$Root\.venv" } else { & $Python -m venv "$Root\.venv" }
@@ -120,18 +149,23 @@ function Remove-Leftover([string]$File) {
 $GrantAdmin = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
 $GrantRead  = $GrantAdmin + @("*S-1-5-32-545:(OI)(CI)RX")
 
-# Upgrade from redact-guard (this project's name until 2026-12-08). The old task is stopped and
-# removed, and its state (vault, key, local CA, logs) is moved below, so every token and the CA
-# Claude Code trusts stay the same. The old install folder is left alone; delete it afterwards.
-$OldRoot = $null
-$oldTask = Get-ScheduledTask -TaskName "redact-guard" -ErrorAction SilentlyContinue
+# Upgrade from redact-guard: stop the old task now. Its state (vault, key, local CA, logs) is
+# moved below, so every token and the CA Claude Code trusts stay the same; the task is removed
+# only after that, and started again if the move fails. The old install folder is left alone.
+# (Its firewall rules and refresh task are replaced by the firewall script, not here.)
 if ($oldTask) {
-  $OldRoot = $oldTask.Actions[0].WorkingDirectory
   Stop-ScheduledTask -TaskName "redact-guard" -ErrorAction SilentlyContinue
-  Unregister-ScheduledTask -TaskName "redact-guard" -Confirm:$false -ErrorAction SilentlyContinue
-  Write-Host "removed the old 'redact-guard' task (it ran from $OldRoot)"
+  Write-Host "stopped the old 'redact-guard' task (it ran from $OldRoot)"
 }
-Unregister-ScheduledTask -TaskName "redact-guard-firewall-refresh" -Confirm:$false -ErrorAction SilentlyContinue
+function Remove-OldTask {
+  if (-not $oldTask) { return }
+  Unregister-ScheduledTask -TaskName "redact-guard" -Confirm:$false -ErrorAction SilentlyContinue
+  if (Get-ScheduledTask -TaskName "redact-guard" -ErrorAction SilentlyContinue) {
+    Write-Warning "could not remove the old 'redact-guard' task; disable it in Task Scheduler"
+  } else {
+    Write-Host "removed the old 'redact-guard' task"
+  }
+}
 Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
   Where-Object { $_.CommandLine -match "-m\s+redact_guard\s+(proxy|serve)\b" } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -141,7 +175,7 @@ if (-not $OldRoot -and (Test-Path "D:\redact-guard\config\redact-guard.yaml")) {
 # Your settings from the old folder: if config\redact-guard.yaml there says anything different
 # from the new default (apart from the name), it becomes config\gizli-kalsin.yaml here and the
 # shipped default is kept next to it as gizli-kalsin.default.yaml.
-$oldCfgFile = if ($OldRoot) { Join-Path $OldRoot "config\redact-guard.yaml" } else { $null }
+$oldCfgFile = if ($OldRoot) { [IO.Path]::Combine($OldRoot, "config", "redact-guard.yaml") } else { $null }
 $newCfgFile = "$Root\config\gizli-kalsin.yaml"
 if ($oldCfgFile -and (Test-Path $oldCfgFile) -and -not (Test-Path "$Root\config\gizli-kalsin.default.yaml")) {
   $ErrorActionPreference = "Continue"     # a parse error in the old file must not stop the install
@@ -158,19 +192,45 @@ print('same' if old == new else 'different')
   $ErrorActionPreference = "Stop"
   if ("$diff".Trim() -eq "different") {
     Copy-Item -Force $newCfgFile "$Root\config\gizli-kalsin.default.yaml"
-    Copy-Item -Force $oldCfgFile $newCfgFile
+    # your file as it was (comments too), with the old folder and the old name changed to the new
+    # ones; the install folder's own path is left as it is
+    & $Py -c @"
+import sys
+src, dst, old_root, new_root = sys.argv[1:5]
+t = open(src, encoding='utf-8').read()
+olds = [old_root.rstrip(chr(92) + '/'), old_root.rstrip(chr(92) + '/').replace(chr(92), '/')]
+news = [new_root.rstrip(chr(92) + '/'), new_root.rstrip(chr(92) + '/').replace(chr(92), '/')]
+for a, b in zip(olds, news):
+    if a:
+        t = t.replace(a, b)
+for i, r in enumerate(news):
+    t = t.replace(r, chr(0) + str(i) + chr(0))
+t = t.replace('redact-guard', 'gizli-kalsin').replace('redact_guard', 'gizli_kalsin')
+for i, r in enumerate(news):
+    t = t.replace(chr(0) + str(i) + chr(0), r)
+open(dst, 'w', encoding='utf-8').write(t)
+"@ $oldCfgFile $newCfgFile $OldRoot $Root
+    if ($LASTEXITCODE -ne 0) { throw "could not copy your settings from $oldCfgFile" }
+    # files your settings may name next to it (names_file, gitleaks_rules)
+    Get-ChildItem -LiteralPath (Split-Path $oldCfgFile) -File |
+      Where-Object { $_.Name -notlike "redact-guard*.yaml" -and -not (Test-Path (Join-Path "$Root\config" $_.Name)) } |
+      ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$Root\config"; Write-Host "copied $($_.Name) from the old config folder" }
     Write-Host "kept your settings: $oldCfgFile -> $newCfgFile (new default saved as gizli-kalsin.default.yaml)"
   }
 }
 
 if ($PerUser) {
+  Remove-OldTask
   $Config = "$Root\config\gizli-kalsin.yaml"
   $log = Join-Path $env:LOCALAPPDATA "gizli-kalsin\$Mode.log"
   New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
   if ($Mode -eq "proxy") { & $Py -m gizli_kalsin proxy --init -c $Config | Out-Null }
-  $ca = (Join-Path $env:USERPROFILE ".local\share\gizli-kalsin\mitm\mitmproxy-ca-cert.pem")
-  $oldCa = (Join-Path $env:USERPROFILE ".local\share\redact-guard\mitm\mitmproxy-ca-cert.pem")
-  if (-not (Test-Path $ca) -and (Test-Path $oldCa)) { $ca = $oldCa }   # per-user state stays in place
+  # a per-user install from before the rename keeps its state in place; decided by the key file,
+  # as gizli_kalsin.config does, so the CA is the one next to the vault
+  $stateName = "gizli-kalsin"
+  if (-not (Test-Path (Join-Path $env:USERPROFILE ".config\gizli-kalsin\key")) -and
+      (Test-Path (Join-Path $env:USERPROFILE ".config\redact-guard\key"))) { $stateName = "redact-guard" }
+  $ca = (Join-Path $env:USERPROFILE ".local\share\$stateName\mitm\mitmproxy-ca-cert.pem")
   $Exe = $PyW
   $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
   $trigger   = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
@@ -182,24 +242,41 @@ if ($PerUser) {
   $OldData = Join-Path $env:ProgramData "redact-guard"
   if ((Test-Path (Join-Path $OldData "state")) -and -not (Test-Path (Join-Path $State "key"))) {
     Start-Sleep -Seconds 2                  # let the stopped service release its files
-    Set-FolderAcl (Join-Path $OldData "state") $GrantAdmin
-    if (-not (Test-Path $Data)) {
-      Move-Item -LiteralPath $OldData -Destination $Data
-    } else {
-      foreach ($sub in "state", "public") {
-        $src = Join-Path $OldData $sub
-        if (Test-Path $src) {
-          New-Item -ItemType Directory -Force -Path (Join-Path $Data $sub) | Out-Null
-          Copy-Item -Path (Join-Path $src "*") -Destination (Join-Path $Data $sub) -Recurse -Force
+    try {
+      Set-FolderAcl (Join-Path $OldData "state") $GrantAdmin
+      if (-not (Test-Path $Data)) {
+        Move-Item -LiteralPath $OldData -Destination $Data      # one rename: all or nothing
+      } else {
+        # copy each folder whole next to its target first, then swap it in, so a failed copy
+        # never leaves a half vault where the next run would take it for a finished one
+        foreach ($sub in "state", "public") {
+          $src = Join-Path $OldData $sub
+          $tmp = Join-Path $Data "$sub.incoming"
+          if (Test-Path $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+          if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination $tmp -Recurse -Force }
         }
+        $stamp = Get-Date -Format "yyyyMMddHHmmss"
+        foreach ($sub in "state", "public") {
+          $tmp = Join-Path $Data "$sub.incoming"
+          if (-not (Test-Path $tmp)) { continue }
+          if (Test-Path (Join-Path $Data $sub)) { Rename-Item -LiteralPath (Join-Path $Data $sub) -NewName "$sub.before-upgrade-$stamp" }
+          Rename-Item -LiteralPath $tmp -NewName $sub
+        }
+        Rename-Item -LiteralPath $OldData -NewName "redact-guard.migrated" -ErrorAction SilentlyContinue
       }
-      Rename-Item -LiteralPath $OldData -NewName "redact-guard.migrated" -ErrorAction SilentlyContinue
+      if (-not (Test-Path (Join-Path $State "key"))) { throw "$State\key is missing afterwards" }
+    } catch {
+      if ($oldTask) {
+        Start-ScheduledTask -TaskName "redact-guard" -ErrorAction SilentlyContinue
+        Write-Warning "started the old 'redact-guard' task again"
+      }
+      throw "could not move $OldData to $Data ($($_.Exception.Message)). Nothing was deleted; check both folders, then run this again."
     }
     $oldStateCfg = Join-Path $State "redact-guard.yaml"
     if (Test-Path $oldStateCfg) { Rename-Item -LiteralPath $oldStateCfg -NewName "redact-guard.yaml.previous" -ErrorAction SilentlyContinue }
-    if (-not (Test-Path (Join-Path $State "key"))) { throw "moved $OldData but $State\key is missing; nothing was deleted, check both folders" }
     Write-Host "moved the redact-guard state to $Data (same vault, key and CA)"
   }
+  Remove-OldTask
   New-Item -ItemType Directory -Force -Path $State, $Public | Out-Null
   $Config = Join-Path $State "gizli-kalsin.yaml"
   $log    = Join-Path $State "$Mode.log"
@@ -220,7 +297,7 @@ if ($PerUser) {
     if ($psOk) {
       throw ("PowerShell can write $State but $Py can't. Your endpoint protection (e.g. Trend Micro " +
              "Behavior Monitoring) is blocking this python.exe. Ask IT for an exclusion for " +
-             "$Py and $State, then re-run. See README: Windows 'Access denied'.")
+             "$Py and $State, then re-run. See docs/INSTALL.md: Windows 'Access denied'.")
     }
     throw "Even PowerShell (elevated) can't write $State. Check: icacls $State ; whoami /groups"
   }
@@ -338,14 +415,27 @@ if ($ApplySettings) {
 } else {
   Write-Host "Next (as you, not elevated):  & `"$Py`" $($renderArgs -join ' ') --apply"
   $userSettings = Join-Path $env:USERPROFILE ".claude\settings.json"
-  if ((Test-Path $userSettings) -and (Select-String -Path $userSettings -Pattern "redact-guard" -Quiet)) {
-    Write-Warning ("$userSettings still points at redact-guard paths (CA file, hooks). Run the command " +
-                   "above before starting Claude Code, or it can't verify the proxy and every prompt is blocked.")
+  if ($oldTask -and (Test-Path $userSettings)) {
+    $ErrorActionPreference = "Continue"
+    $n = "$(& $Py @renderArgs --check-legacy $userSettings)".Trim()
+    $ErrorActionPreference = "Stop"
+    if ($n -and $n -ne "0") {
+      Write-Warning ("$userSettings still runs $n hook(s) of the old install. Run the command above " +
+                     "before starting Claude Code, or it can't verify the proxy and every prompt is blocked.")
+    }
   }
 }
 $managed = "C:\Program Files\ClaudeCode\managed-settings.json"
-if ((Test-Path $managed) -and (Select-String -Path $managed -Pattern "redact-guard" -Quiet)) {
-  Write-Warning "$managed still runs the redact-guard hooks. Re-render it with --managed and copy it again (README, A5)."
+$managedStale = $false
+if (Test-Path $managed) {
+  $ErrorActionPreference = "Continue"
+  $n = "$(& $Py @renderArgs --check-legacy $managed)".Trim()
+  $ErrorActionPreference = "Stop"
+  if ($n -and $n -ne "0") {
+    $managedStale = $true
+    Write-Warning ("$managed still runs $n hook(s) of the old install. Re-render it with --managed and copy " +
+                   "it again (docs/INSTALL.md, A5) before you delete the old folder.")
+  }
 }
 # 4. lock the install folder LAST: Users may read and run, not write (protects hooks/guard.py,
 #    the code and the venv from edits). Verified afterwards; rolled back if Python stops starting
@@ -361,7 +451,7 @@ if (-not $PerUser -and -not $NoLock) {
     Write-Warning "Python stopped starting after locking $Root (Access denied). Restoring the previous permissions."
     & icacls (Split-Path $Root) /restore $acl /Q | Out-Null
     if (-not (Test-Py)) { & icacls $Root /reset /T /Q | Out-Null }
-    if (Test-Py) { Write-Warning "Restored. The folder is NOT locked; see the README (Windows: 'Access denied')." }
+    if (Test-Py) { Write-Warning "Restored. The folder is NOT locked; see docs/INSTALL.md (Windows: 'Access denied')." }
     else { Write-Warning "Python still can't start. This is not the ACL: check your endpoint protection (Trend Micro) logs." }
   }
 }
@@ -371,8 +461,13 @@ Write-Host "Check everything (as you, NOT elevated):  & `"$Py`" -m gizli_kalsin 
 Write-Host ""
 if ($OldRoot) {
   Write-Host ""
-  Write-Host "Upgraded from redact-guard. When everything works, you can delete the old folder: $OldRoot"
-  Write-Host "Re-run the firewall script below once: it replaces the old 'redact-guard' rules."
+  Write-Host "Upgraded from redact-guard."
+  if ($OldRoot.TrimEnd('\') -ne $Root.TrimEnd('\')) {
+    if ($managedStale) { Write-Host "Re-render the managed settings first (see the warning above); then you can delete the old folder: $OldRoot" }
+    else { Write-Host "When everything works, you can delete the old folder: $OldRoot" }
+  }
+  Write-Host "If you used the firewall script before, run it once more WITH THE SAME OPTIONS as then (e.g. -Strict,"
+  Write-Host "-ProxyPorts): it replaces the old 'redact-guard' rules and refresh task."
 }
 Write-Host "Then, after installing Claude Code, elevated, put a network boundary around it:"
 Write-Host "  powershell -ExecutionPolicy Bypass -File `"$Root\scripts\windows\firewall-block-db.ps1`" -BlockClaudeDirect -RegisterRefreshTask"

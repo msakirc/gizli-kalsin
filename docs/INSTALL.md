@@ -170,7 +170,7 @@ Then run `doctor` **as you, not elevated**. Its `hook runs as you` line runs the
 - **Windows Firewall doesn't filter loopback.** Don't run a database inside the same VM.
 - **Also hidden on Windows:** `C:\Users\<name>`, `C:/Users/<name>`, `/c/Users/<name>` and `DOMAIN\user`. Built-ins like `NT AUTHORITY\SYSTEM` stay readable. CRLF files and Windows credential stores (`cmdkey`, `Get-StoredCredential`, DPAPI) are covered too.
 - **Proxy credentials:** with the isolated install, `CORP_PROXY_AUTH` must be a *machine* environment variable, because the SYSTEM task doesn't see user variables.
-- **Tested on Windows:** policy, CRLF, paths, the settings render and hook input are unit-tested. The PowerShell scripts, including the isolated install and the firewall rules, have run on one Windows 11 VM behind a TLS-inspecting proxy (the author's). The upgrade from redact-guard (2026-12-08a) has not run on Windows yet. On your first session, run `doctor`, the B5 checks and `/hooks`.
+- **Tested on Windows:** policy, CRLF, paths, the settings render and hook input are unit-tested. The PowerShell scripts of build 2026-12-03a, including the isolated install and the firewall rules, ran on one Windows 11 VM behind a TLS-inspecting proxy (the author's). This build (2026-12-08a) changed them for the rename and the upgrade from redact-guard, and has not run on Windows yet. On your first session, run `doctor`, the B5 checks and `/hooks`.
 
 ---
 

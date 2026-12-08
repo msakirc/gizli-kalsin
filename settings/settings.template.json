@@ -58,6 +58,10 @@
       "Read(~/.local/share/gizli-kalsin/**)",
       "Edit(~/.config/gizli-kalsin/**)",
       "Edit(~/.local/share/gizli-kalsin/**)",
+      "Read(~/.config/redact-guard/**)",
+      "Read(~/.local/share/redact-guard/**)",
+      "Edit(~/.config/redact-guard/**)",
+      "Edit(~/.local/share/redact-guard/**)",
       "Edit(~/.claude/settings.json)",
       "Read(**/*.mdf)",
       "Read(**/*.ldf)",
@@ -134,6 +138,14 @@
         },
         {
           "path": "~/.local/share/gizli-kalsin",
+          "mode": "deny"
+        },
+        {
+          "path": "~/.config/redact-guard",
+          "mode": "deny"
+        },
+        {
+          "path": "~/.local/share/redact-guard",
           "mode": "deny"
         }
       ]

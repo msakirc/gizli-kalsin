@@ -55,21 +55,42 @@ def _auto_usernames() -> list[str]:
     return [u] if (re.search(r"[\d._]", u) or len(u) >= 8) else []
 
 
-def legacy_path(p: Path) -> Path:
-    """The same path under the project's old name, if only that one exists.
+_NEW_NAME, _OLD_NAME = "gizli-kalsin", "redact-guard"
 
-    The project was called redact-guard until 2026-12-08. A per-user install made before the
-    rename keeps its vault, key and CA in ~/.local/share/redact-guard and ~/.config/redact-guard;
-    using them in place keeps every token and the trusted CA unchanged. (The isolated installers
-    move their state instead.)"""
-    s = str(p)
-    if "gizli-kalsin" not in s:
-        return p
-    old = Path(s.replace("gizli-kalsin", "redact-guard"))
+
+def _user_state_roots(name: str) -> tuple[Path, Path]:
+    home = Path("~").expanduser()
+    return home / ".config" / name, home / ".local" / "share" / name
+
+
+def legacy_user_state() -> bool:
+    """True for a per-user install from before the rename that keeps its state in place.
+
+    The project was called redact-guard until 2026-12-08. A per-user install made before then
+    keeps its key, vault, CA and logs in ~/.config/redact-guard and ~/.local/share/redact-guard.
+    The decision is made once, from the key file alone (the old key exists, the new one doesn't),
+    so every path moves together: a folder created under the new name (a log, say) can't split
+    the vault from its key or the CA from the one Claude Code trusts."""
     try:
-        return old if (not p.exists() and old.exists()) else p
-    except OSError:
+        new_key = _user_state_roots(_NEW_NAME)[0] / "key"
+        old_key = _user_state_roots(_OLD_NAME)[0] / "key"
+        return not new_key.exists() and old_key.exists()
+    except (OSError, RuntimeError):
+        return False
+
+
+def legacy_path(p: Path) -> Path:
+    """p, moved to the old name's folder when legacy_user_state() holds and p lies under
+    ~/.config/gizli-kalsin or ~/.local/share/gizli-kalsin. Other paths never change: the
+    isolated installers move their state, and the install folder is wherever you put it."""
+    if not legacy_user_state():
         return p
+    for new_root, old_root in zip(_user_state_roots(_NEW_NAME), _user_state_roots(_OLD_NAME)):
+        try:
+            return old_root / p.relative_to(new_root)
+        except ValueError:
+            continue
+    return p
 
 
 def _p(v) -> Path:
